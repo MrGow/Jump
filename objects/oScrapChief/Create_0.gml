@@ -1428,8 +1428,8 @@ check_eye_hit = function()
 // Phase 2 barrage — four spaced landing lanes, one animation.
 barrage_count = 4;
 barrage_interval_seconds = 0.10;
-barrage_flight_seconds = 1.4;
-barrage_arc_height = 48;
+barrage_flight_seconds = 1.7;
+barrage_arc_height = 108;
 barrage_edge_margin = 24;
 barrage_released = 0;
 barrage_timer = 0;
