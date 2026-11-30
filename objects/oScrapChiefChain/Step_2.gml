@@ -44,6 +44,52 @@ if (scr_game_frozen())
 }
 
 
+// Final phase: controlled vertical lunge test, isolated from earlier physics.
+if (payload.object_index == oScrapChief && payload.chief_state == 13)
+{
+    var ctrl = carriage.controller;
+    if (!instance_exists(ctrl) || !instance_exists(ctrl.platform)) exit;
+    var ax = carriage.attachment_x;
+    var ay = carriage.attachment_y;
+    var floor_y = ctrl.platform.surface_y - payload.overheat_ground_offset_y + payload.ball_attach_offset_y;
+    var reach = max(0, floor_y - ay);
+    var goal = ctrl.final_home_length;
+    if (ctrl.final_stage == 2 || ctrl.final_stage == 3) goal = reach;
+    var rate = goal > chain_length ? ctrl.final_drop_speed : ctrl.final_retract_speed;
+    chain_length += clamp(goal - chain_length, -rate, rate);
+    for (var j = 0; j <= segment_count; j++)
+    {
+        point_x[j] = ax;
+        point_y[j] = ay + chain_length * j / segment_count;
+        previous_x[j] = point_x[j];
+        previous_y[j] = point_y[j];
+    }
+    payload.prev_x = payload.x;
+    payload.prev_y = payload.y;
+    payload.x = ax - payload.ball_attach_offset_x;
+    payload.y = ay + chain_length - payload.ball_attach_offset_y;
+    payload.dx = payload.x - payload.prev_x;
+    payload.dy = payload.y - payload.prev_y;
+    payload.velocity_x = payload.dx;
+    payload.velocity_y = payload.dy;
+    payload.update_attachment();
+    payload.grounded = (ctrl.final_stage == 2 || ctrl.final_stage == 3) && abs(chain_length - reach) <= 0.1;
+    if (ctrl.final_stage == 2 || ctrl.final_stage == 3)
+    {
+        var p = instance_find(oPlayer, 0);
+        if (instance_exists(p) && p.state != "dead")
+        {
+            var mx = payload.x + payload.spit_mouth_offset_x;
+            var my = payload.y + payload.spit_mouth_offset_y;
+            if (p.bbox_right >= mx - 24 && p.bbox_left <= mx + 24 && p.bbox_bottom >= my - 20 && p.bbox_top <= my + 20)
+            {
+                with (p) scr_player_died(undefined, false, undefined, undefined, "crush", false);
+            }
+        }
+    }
+    exit;
+}
+
 // ====================================================
 // UPDATE CHAIN LENGTH
 // ====================================================
@@ -272,6 +318,20 @@ if (is_demolition_ball && floor_enabled)
     }
 }
 
+// Phase 3 test: maintain vertical, evenly spaced suspended chains.
+var phase3_straight = is_demolition_ball && variable_instance_exists(carriage, "phase3_straight") && carriage.phase3_straight;
+if (phase3_straight)
+{
+    for (var j = 0; j <= segment_count; j++)
+    {
+        point_x[j] = anchor_x;
+        point_y[j] = anchor_y + segment_length * j;
+        previous_x[j] = point_x[j];
+        previous_y[j] = point_y[j];
+    }
+}
+else
+{
 // ====================================================
 // VERLET INTEGRATION
 // ====================================================
@@ -477,6 +537,8 @@ for (
 }
 
 
+}
+
 // ====================================================
 // FINAL FLOOR CONTACT
 // ====================================================
@@ -500,7 +562,7 @@ if (floor_enabled)
         ball_left <= floor_right;
 
     floor_contact =
-        overlaps_floor &&
+        (overlaps_floor || (phase3_straight && payload.slam_state != 0)) &&
         end_y >= floor_attachment_y - 0.1;
 
 
@@ -597,6 +659,7 @@ if (is_demolition_ball)
     )
     {
         payload.slam_impact();
+        if (phase3_straight) payload.slam_timer = max(1, round(0.9 * room_speed));
     }
 }
 

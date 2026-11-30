@@ -20,6 +20,30 @@ depth = -120;
 
 
 // ====================================================
+// PAYLOAD RELEASE WARNING
+// ====================================================
+
+release_warning = false;
+
+release_warning_sprite = spriteScrapChiefRailCarriageGreen;
+
+set_release_warning = function(_enabled)
+{
+    if (release_warning == _enabled)
+    {
+        return;
+    }
+
+    release_warning = _enabled;
+
+    if (release_warning)
+    {
+        // Future mechanical release sound goes here.
+    }
+};
+
+
+// ====================================================
 // ORIGINAL POSITION
 // ====================================================
 
@@ -175,30 +199,30 @@ create_attached_chain = function()
 
 
     // --------------------------------------------
-    // SCRAP CHIEF
-    // --------------------------------------------
+// SCRAP CHIEF
+// --------------------------------------------
 
-    else if (payload_type == 1)
+else if (payload_type == 1)
+{
+    var count = instance_number(
+        oScrapChief
+    );
+
+    for (var i = 0; i < count; i++)
     {
-        var count = instance_number(
-            oScrapChief
+        var candidate = instance_find(
+            oScrapChief,
+            i
         );
 
-        for (var i = 0; i < count; i++)
+        if (candidate.chief_id == carriage_id)
         {
-            var candidate = instance_find(
-                oScrapChief,
-                i
-            );
+            attached_payload = candidate;
 
-            if (candidate.chief_id == carriage_id)
-            {
-                attached_payload = candidate;
-
-                break;
-            }
+            break;
         }
     }
+}
 
 
     // --------------------------------------------
@@ -451,6 +475,8 @@ reset_carriage = function()
     // --------------------------------------------
 
     image_index = 0;
+
+    release_warning = false;
 
     visible = false;
 };

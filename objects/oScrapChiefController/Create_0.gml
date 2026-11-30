@@ -1177,6 +1177,16 @@ reset_elevator = function()
 
     reset_phase1_spitting();
     reset_phase2();
+    reset_phase3();
+    if (final_started)
+    {
+        for (var i = 0; i < array_length(final_cars); i++)
+        {
+            if (instance_exists(final_cars[i])) final_cars[i].elevator_offset_x = final_offsets[i];
+        }
+    }
+    final_started = false;
+    final_overheat = false;
 
 
     // --------------------------------------------
@@ -1405,6 +1415,7 @@ phase2_first_started = false;
 phase2_combined_sweep_speed = 1.2;
 phase2_edge_barrier_inset = 24;
 phase2_edge_position_speed = 3.0;
+phase2_release_warning_seconds = 1.0;
 phase2_spacing_speed = 1.5;
 phase2_sweep_margin = -24;
 phase2_drag_lag = 12;
@@ -1420,7 +1431,7 @@ phase2_retry = false;
 phase2_retry_frame = 0;
 phase2_original_offsets = [];
 phase2_carriages = [];
-phase2_barrage_times = [24, 28, 32];
+phase2_barrage_times = [23, 26.5, 30, 33.5];
 
 reset_phase2 = function()
 {
@@ -1542,6 +1553,7 @@ phase2_retract = function()
         var b = find_demolition_ball(i);
         if (!instance_exists(b)) continue;
         b.phase2_drag = false;
+        if (instance_exists(b.carriage)) b.carriage.set_release_warning(false);
         if (b.slam_state != 0 && b.slam_state != 4) b.begin_slam_retraction();
     }
 };
@@ -1560,6 +1572,19 @@ update_phase2 = function(_t, _chief)
 {
     if (!phase2_capture()) return;
     formation_active = true;
+    // Warn before the scheduled drops without delaying the attack.
+    var warning_cycle = 0;
+    if (_t >= 3 - phase2_release_warning_seconds && _t < 15) warning_cycle = 1;
+    if (_t >= 21 - phase2_release_warning_seconds && _t < 35) warning_cycle = 2;
+    if (warning_cycle != 0 && phase2_cycle != warning_cycle)
+    {
+        for (var wi = 0; wi < 2; wi++)
+        {
+            var wb = find_demolition_ball(wi);
+            if (instance_exists(wb) && instance_exists(wb.carriage) && wb.slam_state == 0)
+                wb.carriage.set_release_warning(true);
+        }
+    }
     // Retry uses the second sweep only, on a stationary elevator.
     // Second half: fixed edge barriers and spaced scrap barrages.
     if (_t >= 18)
@@ -1607,7 +1632,7 @@ update_phase2 = function(_t, _chief)
                     {
                         if (!_chief.spit_active)
                         {
-                            _chief.barrage_count = phase2_barrage_index == 0 ? 4 : 5;
+                            _chief.barrage_count = 4;
                             _chief.barrage_pattern = phase2_barrage_index;
                             if (_chief.begin_spit_attack(1)) phase2_barrage_index++;
                         }
@@ -1717,5 +1742,543 @@ update_phase2 = function(_t, _chief)
         {
             if (_chief.begin_overheat()) phase2_overheat_started = true;
         }
+    }
+};
+
+// ====================================================
+// PHASE 3 — MASS DEMOLITION
+// ====================================================
+phase3_entry_speed = 2;
+phase3_exit_speed = 2;
+phase3_return_speed = 8;
+phase3_return_seconds = 35;
+phase3_edge_extra = 24;
+phase3_lane_overlap = -8;
+phase3_second_max_distance = 3;
+phase3_final_warning_seconds = 3.0;
+phase3_started = false;
+phase3_returning = false;
+phase3_original_cars = [];
+phase3_original_offsets = [];
+phase3_extra_cars = [];
+phase3_extra_balls = [];
+phase3_lane_cars = [];
+phase3_lane_targets = [];
+phase3_departure_targets = [];
+
+phase3_destroy_extras = function()
+{
+    for (var i = 0; i < array_length(phase3_extra_cars); i++)
+    {
+        var car = phase3_extra_cars[i];
+        if (instance_exists(car))
+        {
+            if (instance_exists(car.chain))
+            {
+                with (car.chain) instance_destroy();
+            }
+            with (car) instance_destroy();
+        }
+    }
+    for (var i = 0; i < array_length(phase3_extra_balls); i++)
+    {
+        var ball = phase3_extra_balls[i];
+        if (instance_exists(ball)) with (ball) instance_destroy();
+    }
+    phase3_extra_cars = [];
+    phase3_extra_balls = [];
+};
+
+reset_phase3 = function()
+{
+    phase3_destroy_extras();
+    for (var i = 0; i < array_length(phase3_original_cars); i++)
+    {
+        var car = phase3_original_cars[i];
+        if (instance_exists(car))
+        {
+            car.elevator_offset_x = phase3_original_offsets[i];
+            car.phase3_straight = false;
+            car.set_release_warning(false);
+        }
+    }
+    phase3_original_cars = [];
+    phase3_original_offsets = [];
+    phase3_lane_cars = [];
+    phase3_lane_targets = [];
+    phase3_departure_targets = [];
+    phase3_started = false;
+    phase3_returning = false;
+    phase3_wave = 0;
+    phase3_safe = -1;
+    phase3_previous_safe = -1;
+    phase3_light_tick = -1;
+    phase3_next_hop = 25;
+    phase3_direction = 1;
+    phase3_overheat_started = false;
+    phase3_retry = false;
+    phase3_retry_frame = 0;
+};
+
+phase3_begin = function(_chief)
+{
+    var left_ball = find_demolition_ball(0);
+    var right_ball = find_demolition_ball(1);
+    if (!instance_exists(left_ball) || !instance_exists(right_ball) || !instance_exists(_chief)) return false;
+    if (!instance_exists(left_ball.carriage) || !instance_exists(right_ball.carriage) || !instance_exists(_chief.carriage)) return false;
+    if (!left_ball.slam_complete || !right_ball.slam_complete) return false;
+    if (left_ball.carriage.elevator_offset_x > right_ball.carriage.elevator_offset_x)
+    {
+        var swap = left_ball;
+        left_ball = right_ball;
+        right_ball = swap;
+    }
+    var template = left_ball.carriage;
+    var centre = (platform.bbox_left + platform.bbox_right) * 0.5;
+    var edge_l = platform.bbox_left - phase3_edge_extra;
+    var edge_r = platform.bbox_right + phase3_edge_extra;
+    var mask_w = left_ball.bbox_right - left_ball.bbox_left + 1;
+    var mask_centre_offset = (left_ball.bbox_left + left_ball.bbox_right) * 0.5 - left_ball.x - left_ball.ball_attach_offset_x;
+    var span = edge_r - edge_l + 1;
+    var pitch = max(1, mask_w - phase3_lane_overlap);
+    var count = max(2, ceil((span - mask_w) / pitch) + 1);
+    edge_l -= ((count - 1) * pitch + mask_w - span) * 0.5;
+    if (pitch <= 0 || 2 * pitch - mask_w < 32)
+    {
+        show_debug_message("SCRAP CHIEF: Phase 3 spacing needs adjustment. Safe lane too narrow.");
+        return false;
+    }
+    phase3_original_cars = [template, right_ball.carriage, _chief.carriage];
+    for (var i = 0; i < 3; i++)
+    {
+        var car = phase3_original_cars[i];
+        array_push(phase3_original_offsets, car.elevator_offset_x);
+        car.set_release_warning(false);
+    }
+    formation_active = true;
+    formation_offset_x = 0;
+    formation_target_x = 0;
+    formation_speed = 0;
+    // Existing left ball becomes the rightmost lane; incoming balls never cross it.
+    var offscreen_left = min(camera_get_view_x(cam) - centre - mask_w - 64, edge_l - centre - mask_w);
+    for (var i = 0; i < count; i++)
+    {
+        var lane = edge_l + (mask_w - 1) * 0.5 + pitch * i - centre - mask_centre_offset;
+        var car = template;
+        if (i < count - 1)
+        {
+            var off = offscreen_left - (count - 2 - i) * max(pitch, sprite_get_width(spriteScrapChiefRailCarriage));
+            var new_id = 100 + i;
+            var ball = instance_create_depth(centre + off, template.y, left_ball.depth, oScrapChiefDemolitionBall, {
+                ball_id: new_id, ball_gravity: left_ball.ball_gravity, ball_mass: left_ball.ball_mass,
+                ball_bounce: left_ball.ball_bounce, ground_friction: left_ball.ground_friction, ground_inset_y: left_ball.ground_inset_y
+            });
+            car = instance_create_depth(centre + off - template.chain_offset_x, template.y, template.depth, oScrapChiefRailCarriage, {
+                carriage_id: new_id, payload_type: 0, elevator_offset_x: off,
+                starting_chain_length: template.starting_chain_length,
+                chain_retract_speed: template.chain_retract_speed, chain_extend_speed: template.chain_extend_speed
+            });
+            array_push(phase3_extra_balls, ball);
+            array_push(phase3_extra_cars, car);
+            car.controller = id;
+            ball.controller = id;
+            car.activated = true;
+            car.entrance_complete = true;
+            car.visible = true;
+            car.carriage_state = 3;
+            car.create_attached_chain();
+            ball.active = true;
+            ball.dangerous = false;
+        }
+        car.phase3_straight = true;
+        car.set_release_warning(false);
+        array_push(phase3_lane_cars, car);
+        array_push(phase3_lane_targets, lane);
+    }
+    var offscreen_right = camera_get_view_x(cam) + view_w - centre + _chief.chief_width + 128;
+    phase3_departure_targets = [offscreen_right + max(0, phase3_original_offsets[1] - phase3_original_offsets[2]), offscreen_right + max(0, phase3_original_offsets[2] - phase3_original_offsets[1])];
+    phase3_started = true;
+    show_debug_message("SCRAP CHIEF: Phase 3 lanes=" + string(count) + " pitch=" + string(pitch) + " safe width=" + string(2*pitch-mask_w));
+    return true;
+};
+
+phase3_move_formation = function(_t, _chief)
+{
+    if (!phase3_started)
+    {
+        if (!phase3_begin(_chief)) return;
+    }
+    if (_t >= phase3_return_seconds)
+    {
+        phase3_returning = true;
+        // Move extras left and restore original assemblies.
+        var centre = (platform.bbox_left + platform.bbox_right) * 0.5;
+        var gone = true;
+        for (var i = 0; i < array_length(phase3_extra_cars); i++)
+        {
+            var car = phase3_extra_cars[i];
+            if (!instance_exists(car)) continue;
+            car.elevator_offset_x -= phase3_return_speed;
+            if (car.x + sprite_get_width(spriteScrapChiefRailCarriage) + 128 >= camera_get_view_x(cam)) gone = false;
+        }
+        if (gone) phase3_destroy_extras();
+        for (var i = 0; i < 3; i++)
+        {
+            var car = phase3_original_cars[i];
+            if (!instance_exists(car)) continue;
+            var target = phase3_original_offsets[i];
+            car.elevator_offset_x += clamp(target - car.elevator_offset_x, -phase3_return_speed, phase3_return_speed);
+            if (abs(target - car.elevator_offset_x) < 0.1) car.phase3_straight = false;
+        }
+        return;
+    }
+    for (var i = 0; i < 2; i++)
+    {
+        var car = phase3_original_cars[i+1];
+        var target = phase3_departure_targets[i];
+        car.elevator_offset_x += clamp(target - car.elevator_offset_x, -phase3_exit_speed, phase3_exit_speed);
+    }
+    for (var i = 0; i < array_length(phase3_lane_cars); i++)
+    {
+        var car = phase3_lane_cars[i];
+        var target = phase3_lane_targets[i];
+        car.elevator_offset_x += clamp(target - car.elevator_offset_x, -phase3_entry_speed, phase3_entry_speed);
+    }
+};
+
+// ====================================================
+// PHASE 3 — ATTACK STATE
+// ====================================================
+phase3_wave = 0;
+phase3_safe = -1;
+phase3_previous_safe = -1;
+phase3_light_tick = -1;
+phase3_next_hop = 25;
+phase3_direction = 1;
+phase3_overheat_started = false;
+phase3_retry = false;
+phase3_retry_frame = 0;
+
+phase3_lanes_ready = function()
+{
+    if (!phase3_started || phase3_returning) return false;
+    for (var i = 0; i < array_length(phase3_lane_cars); i++)
+    {
+        var car = phase3_lane_cars[i];
+        if (!instance_exists(car) || !instance_exists(car.chain)) return false;
+        var b = car.chain.payload;
+        if (!instance_exists(b) || !b.active || !b.visible || !b.slam_complete) return false;
+        if (abs(car.elevator_offset_x - phase3_lane_targets[i]) > 0.1) return false;
+    }
+    return true;
+};
+
+phase3_safe_candidates = function()
+{
+    var result = [];
+    var l = platform.bbox_left + platform.surface_inset_left;
+    var r = platform.bbox_right - platform.surface_inset_right;
+    var n = array_length(phase3_lane_cars);
+    for (var i = 0; i < n; i++)
+    {
+        var car = phase3_lane_cars[i];
+        var b = car.chain.payload;
+        var lo = l;
+        var hi = r;
+        if (i > 0) lo = max(lo, phase3_lane_cars[i-1].chain.payload.bbox_right + 1);
+        if (i < n-1) hi = min(hi, phase3_lane_cars[i+1].chain.payload.bbox_left - 1);
+        if (hi - lo >= 32 && b.bbox_bottom <= platform.surface_y - 46)
+            array_push(result, i);
+    }
+    return result;
+};
+
+phase3_pick_safe = function()
+{
+    var choices = phase3_safe_candidates();
+    var valid = [];
+    for (var i = 0; i < array_length(choices); i++)
+    {
+        var lane = choices[i];
+        if (lane == phase3_previous_safe) continue;
+        if (phase3_wave == 2 && abs(lane - phase3_previous_safe) > phase3_second_max_distance) continue;
+        array_push(valid, lane);
+    }
+    if (array_length(valid) == 0) return -1;
+    return valid[irandom(array_length(valid)-1)];
+};
+
+phase3_show_safe = function(_safe)
+{
+    for (var i = 0; i < array_length(phase3_lane_cars); i++)
+        if (instance_exists(phase3_lane_cars[i])) phase3_lane_cars[i].set_release_warning(i != _safe);
+};
+
+phase3_drop = function()
+{
+    if (phase3_safe < 0 || !phase3_lanes_ready()) return false;
+    for (var i = 0; i < array_length(phase3_lane_cars); i++)
+    {
+        if (i == phase3_safe) continue;
+        var b = phase3_lane_cars[i].chain.payload;
+        b.begin_slam();
+        b.begin_slam_descent();
+    }
+    phase3_previous_safe = phase3_safe;
+    return true;
+};
+
+phase3_clear_lights = function()
+{
+    for (var i = 0; i < array_length(phase3_lane_cars); i++)
+    {
+        var car = phase3_lane_cars[i];
+        if (instance_exists(car)) car.set_release_warning(false);
+    }
+};
+
+phase3_return_ready = function()
+{
+    if (!phase3_returning || array_length(phase3_extra_cars) > 0) return false;
+    for (var i = 0; i < array_length(phase3_original_cars); i++)
+    {
+        var car = phase3_original_cars[i];
+        if (!instance_exists(car)) return false;
+        if (abs(car.elevator_offset_x - phase3_original_offsets[i]) > 0.1) return false;
+        if (abs(car.x - car.get_elevator_target()) > 2) return false;
+    }
+    return true;
+};
+
+update_phase3 = function(_t, _chief)
+{
+    // Stationary retry uses just the first mass slam.
+    var leaving = phase3_retry ? (_t >= 15 && phase3_wave >= 2) : (_t >= phase3_return_seconds && phase3_wave == 6);
+    if (leaving && !phase3_returning && !phase3_lanes_ready()) leaving = false;
+    phase3_move_formation(leaving || phase3_returning ? phase3_return_seconds : min(_t, phase3_return_seconds - 0.01), _chief);
+    if (!phase3_started) return;
+    if (phase3_returning)
+    {
+        if ((phase3_retry || _t >= 38) && phase3_return_ready() && !phase3_overheat_started && instance_exists(_chief))
+            if (_chief.begin_overheat()) phase3_overheat_started = true;
+        return;
+    }
+    if (!phase3_lanes_ready()) return;
+    if (phase3_wave == 0 && _t >= 8)
+    {
+        phase3_safe = phase3_pick_safe();
+        if (phase3_safe < 0) return;
+        phase3_show_safe(phase3_safe);
+        phase3_wave = 1;
+        phase3_warning_until = _t + 3;
+    }
+    else if (phase3_wave == 1 && _t >= phase3_warning_until)
+    {
+        if (phase3_drop()) phase3_wave = 2;
+    }
+    else if (phase3_wave == 2 && !phase3_retry && _t >= 15)
+    {
+        phase3_safe = phase3_pick_safe();
+        if (phase3_safe < 0) return;
+        phase3_show_safe(phase3_safe);
+        phase3_wave = 3;
+        phase3_warning_until = _t + 2.5;
+    }
+    else if (phase3_wave == 3 && _t >= phase3_warning_until)
+    {
+        if (phase3_drop()) phase3_wave = 4;
+    }
+    else if (phase3_wave == 4 && _t >= 22)
+    {
+        if (_t < 25)
+        {
+            var tick = floor((_t - 22) * 12 / (1 + (_t - 22) * 0.65));
+            if (tick != phase3_light_tick)
+            {
+                phase3_light_tick = tick;
+                for (var i = 0; i < array_length(phase3_lane_cars); i++)
+                    phase3_lane_cars[i].set_release_warning(irandom(1) == 1);
+            }
+        }
+        else
+        {
+            phase3_safe = phase3_pick_safe();
+            if (phase3_safe < 0) return;
+            phase3_direction = choose(-1, 1);
+            phase3_next_hop = _t + 0.18;
+            phase3_show_safe(phase3_safe);
+            phase3_wave = 5;
+        }
+    }
+    else if (phase3_wave == 5)
+    {
+        if (_t < 30 && _t >= phase3_next_hop)
+        {
+            var choices = phase3_safe_candidates();
+            var pos = -1;
+            for (var i = 0; i < array_length(choices); i++) if (choices[i] == phase3_safe) pos = i;
+            if (pos < 0) return;
+            if (pos + phase3_direction < 0 || pos + phase3_direction >= array_length(choices)) phase3_direction *= -1;
+            var next = clamp(pos + phase3_direction, 0, array_length(choices)-1);
+            phase3_safe = choices[next];
+            phase3_show_safe(phase3_safe);
+            phase3_next_hop = _t + lerp(0.18, 0.65, clamp((_t-25)/5,0,1));
+        }
+        if (_t >= 30)
+        {
+            // Lock the nearest valid interior lane, then give a full warning.
+            var choices = phase3_safe_candidates();
+            var last_lane = array_length(phase3_lane_cars) - 1;
+            var nearest_lane = -1;
+            var nearest_distance = 100000;
+            for (var i = 0; i < array_length(choices); i++)
+            {
+                var lane = choices[i];
+                if (lane <= 0 || lane >= last_lane || lane == phase3_previous_safe) continue;
+                var lane_distance = abs(lane - phase3_safe);
+                if (lane_distance < nearest_distance)
+                {
+                    nearest_lane = lane;
+                    nearest_distance = lane_distance;
+                }
+            }
+            if (nearest_lane < 0) return;
+            phase3_safe = nearest_lane;
+            phase3_show_safe(phase3_safe);
+            phase3_warning_until = _t + phase3_final_warning_seconds;
+            phase3_wave = 7;
+        }
+    }
+    else if (phase3_wave == 7 && _t >= phase3_warning_until)
+    {
+        if (phase3_drop()) phase3_wave = 6;
+    }
+};
+
+// FINAL PHASE — initial lunge test
+final_cars = [];
+final_offsets = [];
+final_started = false;
+final_overheat = false;
+final_stage = 0;
+final_timer = 0;
+final_cycles = 0;
+final_home_length = 0;
+final_home_offset = 0;
+final_track_speed = 4;
+final_depart_speed = 6;
+final_drop_speed = 14;
+final_retract_speed = 8;
+final_anticipation = 2;
+final_track_seconds = 2;
+final_hold_seconds = 0.6;
+final_ball_lethal = true;
+final_ball_gravity = 0.65;
+
+update_final = function(_chief)
+{
+    if (!instance_exists(_chief)) return;
+    if (!instance_exists(_chief.chain) || !instance_exists(_chief.carriage)) return;
+    var car = _chief.carriage;
+    var ch = _chief.chain;
+    var centre = (platform.bbox_left + platform.bbox_right) * 0.5;
+    if (!final_started)
+    {
+        final_cars = [];
+        final_offsets = [];
+        with (oScrapChiefRailCarriage)
+        {
+            array_push(other.final_cars, id);
+            array_push(other.final_offsets, elevator_offset_x);
+        }
+        final_started = true;
+        final_overheat = false;
+        final_stage = 0;
+        final_cycles = 0;
+        final_timer = round(final_anticipation * room_speed);
+        final_home_length = ch.target_length;
+        final_home_offset = car.elevator_offset_x;
+        formation_offset_x = 0;
+        formation_target_x = 0;
+        formation_speed = 0;
+        with (oScrapChiefDemolitionBall)
+        {
+            if (ball_id == 0 || ball_id == 1)
+            {
+                if (instance_exists(chain)) { with (chain) instance_destroy(); }
+                chain = noone;
+                carriage = noone;
+                chain_attached = false;
+                final_falling = true;
+                final_hidden = false;
+                velocity_y = 0;
+                velocity_x = 0;
+                visible = true;
+                active = true;
+                dangerous = other.final_ball_lethal;
+            }
+        }
+        _chief.chief_state = 13;
+        _chief.set_chief_animation(spriteScrapChiefFinalPhaseLoop);
+    }
+    with (oScrapChiefRailCarriage)
+    {
+        if (payload_type == 0)
+        {
+            var side = carriage_id == 0 ? -1 : 1;
+            var edge = side < 0 ? camera_get_view_x(view_camera[0]) - sprite_width - 128 : camera_get_view_x(view_camera[0]) + camera_get_view_width(view_camera[0]) + sprite_width + 128;
+            var dest = edge - centre;
+            elevator_offset_x += clamp(dest - elevator_offset_x, -other.final_depart_speed, other.final_depart_speed);
+            set_release_warning(false);
+        }
+    }
+    if (final_overheat)
+    {
+        if (_chief.overheat_complete && !_chief.overheat_active)
+        {
+            if (_chief.overheat_hit_success) set_state(10);
+            else if (_chief.begin_overheat()) final_overheat = true;
+        }
+        return;
+    }
+    final_timer = max(0, final_timer - 1);
+    switch (final_stage)
+    {
+        case 0:
+            if (final_timer <= 0) { final_stage = 1; final_timer = round(final_track_seconds * room_speed); }
+            break;
+        case 1:
+            var player = instance_find(oPlayer, 0);
+            if (instance_exists(player))
+            {
+                var target = clamp((player.bbox_left + player.bbox_right) * 0.5, platform.bbox_left + 24, platform.bbox_right - 24) - centre;
+                car.elevator_offset_x += clamp(target - car.elevator_offset_x, -final_track_speed, final_track_speed);
+            }
+            if (final_timer <= 0) { final_stage = 2; car.set_release_warning(true); }
+            break;
+        case 2:
+            if (_chief.grounded) { final_stage = 3; final_timer = round(final_hold_seconds * room_speed); }
+            break;
+        case 3:
+            if (final_timer <= 0) { final_stage = 4; car.set_release_warning(false); }
+            break;
+        case 4:
+            if (abs(ch.chain_length - final_home_length) <= 0.1)
+            {
+                final_cycles++;
+                if (final_cycles >= 3) final_stage = 5;
+                else { final_stage = 1; final_timer = round(final_track_seconds * room_speed); }
+            }
+            break;
+        case 5:
+            car.elevator_offset_x += clamp(final_home_offset - car.elevator_offset_x, -final_track_speed, final_track_speed);
+            if (abs(car.elevator_offset_x - final_home_offset) <= 0.1 && state_timer <= 0)
+            {
+                _chief.chief_state = 5;
+                _chief.grounded = false;
+                _chief.set_chief_animation(spriteScrapChiefIdle);
+                if (_chief.begin_overheat()) final_overheat = true;
+            }
+            break;
     }
 };

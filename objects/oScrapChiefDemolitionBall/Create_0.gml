@@ -277,6 +277,7 @@ begin_slam = function()
     // --------------------------------------------
 
     slam_state = 1;
+    carriage.set_release_warning(true);
 
     slam_complete = false;
 
@@ -434,6 +435,7 @@ slam_impact = function()
 
 begin_slam_retraction = function()
 {
+    if (instance_exists(carriage)) carriage.set_release_warning(false);
     if (!instance_exists(chain))
     {
         slam_state = 0;
@@ -492,6 +494,9 @@ finish_slam = function()
 
 reset_ball = function()
 {
+    final_falling = false;
+    final_hidden = false;
+    if (instance_exists(carriage)) carriage.set_release_warning(false);
     x = start_x;
     y = start_y;
 
@@ -540,3 +545,6 @@ reset_ball = function()
 
     update_attachment();
 };
+
+final_falling = false;
+final_hidden = false;

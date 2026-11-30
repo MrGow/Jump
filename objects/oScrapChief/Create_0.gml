@@ -489,6 +489,7 @@ update_attachment = function()
 
 reset_chief = function()
 {
+    if (instance_exists(carriage)) carriage.set_release_warning(false);
     x = start_x;
     y = start_y;
 
@@ -1054,6 +1055,7 @@ begin_overheat = function()
     grounded = false;
     dangerous = false;
     chief_state = 7;
+    carriage.set_release_warning(true);
     set_chief_animation(spriteScrapChiefOverheatStart);
     return true;
 };
@@ -1173,6 +1175,7 @@ begin_overheat_retraction = function()
 {
     if (!instance_exists(chain)) return;
     chief_state = 12;
+    if (instance_exists(carriage)) carriage.set_release_warning(false);
     chain.payload_gravity = overheat_original_gravity;
     chain.retract_speed = overheat_retract_speed;
     chain.set_chain_length(overheat_original_length);
@@ -1429,7 +1432,7 @@ check_eye_hit = function()
 barrage_count = 4;
 barrage_interval_seconds = 0.10;
 barrage_flight_seconds = 1.7;
-barrage_arc_height = 108;
+barrage_arc_height = 160;
 barrage_edge_margin = 24;
 barrage_released = 0;
 barrage_timer = 0;
@@ -1454,7 +1457,9 @@ release_barrage_piece = function()
     for (var i = 0; i < barrage_count; i++)
     {
         var lane = i / max(1, barrage_count - 1);
-        if (barrage_pattern == 2) lane = lerp(0.08, 0.92, lane);
+        // 0 / 3 = full width, 1 = left half, 2 = right half.
+        if (barrage_pattern == 1) lane = lerp(0.0, 0.45, lane);
+        if (barrage_pattern == 2) lane = lerp(0.55, 1.0, lane);
         var target_x = lerp(lo, hi, lane);
         var scrap = instance_create_depth(round(x) + spit_mouth_offset_x,
             round(y + get_head_alignment_y()) + spit_mouth_offset_y, -115, oScrapChiefSpitProjectile);

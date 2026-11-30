@@ -7,11 +7,23 @@ if (!visible)
 
 
 // ====================================================
+// SELECT CARRIAGE SPRITE
+// ====================================================
+
+var draw_carriage_sprite = sprite_index;
+
+if (release_warning)
+{
+    draw_carriage_sprite = release_warning_sprite;
+}
+
+
+// ====================================================
 // DRAW CARRIAGE
 // ====================================================
 
 draw_sprite_ext(
-    sprite_index,
+    draw_carriage_sprite,
     image_index,
 
     round(x),
