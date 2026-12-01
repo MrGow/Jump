@@ -1759,7 +1759,7 @@ update_phase2 = function(_t, _chief)
 // ====================================================
 phase3_entry_speed = 2;
 phase3_exit_speed = 2;
-phase3_return_speed = 8;
+phase3_return_speed = 2;
 phase3_return_seconds = 35;
 phase3_edge_extra = 24;
 phase3_lane_overlap = -10;
