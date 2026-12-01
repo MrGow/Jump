@@ -5,8 +5,10 @@
 // ====================================================
 
 sprite_index = choose(
+	spriteFallingScrap1,
     spriteFallingScrap2,
-    spriteFallingScrap4,
+	spriteFallingScrap3,
+	spriteFallingScrap4,
     spriteFallingScrap5
 );
 

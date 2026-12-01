@@ -11,6 +11,50 @@ if (!visible)
 
 
 // ====================================================
+// DEAD CHIEF
+//
+// Draw only the broken head.
+// No connector, eye hitbox or debug overlays.
+// ====================================================
+
+if (chief_state == 14)
+{
+    var dead_draw_x = x;
+    var dead_draw_y = y;
+
+    if (
+        instance_exists(controller) &&
+        instance_exists(controller.platform)
+    )
+    {
+        dead_draw_x =
+			controller.platform.x +
+			death_offset_x +
+			controller.platform.visual_shake_x;
+
+		dead_draw_y =
+			controller.platform.y +
+			death_offset_y +
+			controller.platform.visual_shake_y;
+    }
+
+    draw_sprite_ext(
+        sprite_index,
+        image_index,
+        round(dead_draw_x),
+        round(dead_draw_y),
+        1,
+        1,
+        0,
+        c_white,
+        1
+    );
+
+    exit;
+}
+
+
+// ====================================================
 // DRAW POSITION AND HEAD ALIGNMENT
 // ====================================================
 
@@ -21,6 +65,35 @@ var head_alignment_y = get_head_alignment_y();
 
 var head_draw_x = draw_x;
 var head_draw_y = round(draw_y + head_alignment_y);
+
+var head_draw_scale = 1;
+
+
+// ====================================================
+// FINAL PHASE — DIRECTIONAL SNAPPING
+//
+// Default sprite faces left.
+// Mirror when attacking towards the right.
+//
+// Pivot around the chain attachment point so the
+// connector remains correctly aligned.
+// ====================================================
+
+if (
+    chief_state == 13 &&
+    instance_exists(controller)
+)
+{
+    if (controller.final_dir > 0)
+    {
+        head_draw_scale = -1;
+
+        head_draw_x = round(
+            draw_x +
+            ball_attach_offset_x * 2
+        );
+    }
+}
 
 
 // ====================================================
@@ -49,7 +122,7 @@ draw_sprite_ext(
     image_index,
     head_draw_x,
     head_draw_y,
-    1,
+    head_draw_scale,
     1,
     0,
     c_white,
@@ -78,7 +151,7 @@ if (eye_flash_timer > 0)
         image_index,
         head_draw_x,
         head_draw_y,
-        1,
+        head_draw_scale,
         1,
         0,
         c_white,
@@ -116,13 +189,23 @@ if (roar_fx_active)
 if (debug_draw)
 {
     // Chief visual bounds.
+    // Account for mirrored final phase animation.
+
+    var debug_left = head_draw_x;
+    var debug_right = head_draw_x + chief_width - 1;
+
+    if (head_draw_scale < 0)
+    {
+        debug_left = head_draw_x - chief_width + 1;
+        debug_right = head_draw_x;
+    }
 
     draw_set_color(c_yellow);
 
     draw_rectangle(
-        head_draw_x,
+        debug_left,
         head_draw_y,
-        head_draw_x + chief_width - 1,
+        debug_right,
         head_draw_y + chief_height - 1,
         true
     );

@@ -21,6 +21,27 @@ if (eye_flash_timer > 0)
 
 
 // ====================================================
+// DEATH — KEEP BODY ON ELEVATOR WITHOUT A CHAIN
+// ====================================================
+if (chief_state == 14)
+{
+    active = false;
+    dangerous = false;
+    visible = true;
+    if (instance_exists(controller) && instance_exists(controller.platform))
+    {
+        var p = controller.platform;
+        x = p.x + death_offset_x;
+        y = p.y + death_offset_y;
+    }
+    if (!death_animation_complete)
+    {
+        death_animation_complete = advance_chief_animation(death_animation_speed, false);
+    }
+    exit;
+}
+
+// ====================================================
 // ATTACHMENT SAFETY
 // ====================================================
 

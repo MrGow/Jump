@@ -1344,19 +1344,17 @@ on_eye_hit = function(_player)
     // Successful overheat recovery
     // --------------------------------------------
 
-    begin_overheat_recovery(true);
-	
-	// --------------------------------------------
-	// Remove one boss health point
-	// --------------------------------------------
+    if (instance_exists(controller))
+    {
+        controller.hp = max(0, controller.hp - 1);
+        if (controller.hp == 0)
+        {
+            begin_chief_death();
+            return true;
+        }
+    }
 
-	if (instance_exists(controller))
-	{
-		controller.hp = max(
-			0,
-			controller.hp - 1
-		);
-	}
+    begin_overheat_recovery(true);
 
     show_debug_message(
         "SCRAP CHIEF: Eye successfully hit."
@@ -1465,7 +1463,68 @@ release_barrage_piece = function()
             round(y + get_head_alignment_y()) + spit_mouth_offset_y, -115, oScrapChiefSpitProjectile);
         scrap.initialize_aimed_spit(controller, target_x, p.surface_y - 12,
             barrage_flight_seconds, barrage_arc_height, spit_rotation_speed);
+        scrap.sprite_index = spriteFallingScrap5;
+        scrap.mask_index = spriteFallingScrap5;
     }
     barrage_released = barrage_count;
     barrage_timer = 0;
+};
+
+// ====================================================
+// DEATH — GROUNDED, DETACHED, NON-LETHAL
+// ====================================================
+death_animation_speed = 1.0;
+death_offset_x = 0;
+death_offset_y = 0;
+death_animation_complete = false;
+
+begin_chief_death = function()
+{
+    if (chief_state == 14) return;
+    if (!instance_exists(controller)) return;
+    if (!instance_exists(controller.platform)) return;
+
+    var p = controller.platform;
+    death_offset_x = x - p.x;
+    death_offset_y = y - p.y;
+    death_animation_complete = false;
+    chief_state = 14;
+    grounded = true;
+    active = false;
+    dangerous = false;
+    visible = true;
+    overheat_active = false;
+    overheat_complete = true;
+    overheat_vulnerable = false;
+    overheat_hit_success = true;
+    overheat_timer = 0;
+    spit_active = false;
+    spit_complete = true;
+    roar_fx_active = false;
+    velocity_x = 0;
+    velocity_y = 0;
+    dx = 0;
+    dy = 0;
+
+    var old_chain = chain;
+    var old_carriage = carriage;
+    chain = noone;
+    carriage = noone;
+    chain_attached = false;
+
+    if (instance_exists(old_chain))
+    {
+        old_chain.death_hanging = true;
+        old_chain.payload = noone;
+    }
+    if (instance_exists(old_carriage))
+    {
+        old_carriage.set_release_warning(false);
+        old_carriage.hold_position();
+    }
+
+    set_chief_animation(spriteScrapChiefDeath);
+    controller.formation_active = false;
+    controller.set_state(10);
+    with (oScrapChiefSpitProjectile) instance_destroy();
 };

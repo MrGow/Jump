@@ -53,6 +53,47 @@ else
 
 
 // ====================================================
+// PLAYER RICOCHET — CONFIGURATION
+// ====================================================
+
+spark_player_collision = true;
+
+spark_bounce_strength = 1.5;
+
+spark_bounce_variation = 20;
+
+spark_bounce_min_speed = 0.8;
+
+spark_bounce_life = 8;
+
+spark_secondary_chance = 0.20;
+
+spark_secondary_min = 1;
+spark_secondary_max = 3;
+
+spark_contact_flash_frames = 3;
+
+
+// ====================================================
+// PLAYER RICOCHET — STATE
+// ====================================================
+
+spark_has_bounced = false;
+
+spark_secondary = false;
+
+spark_contact_timer = 0;
+
+spark_contact_x = x;
+spark_contact_y = y;
+
+spark_contact_player = noone;
+
+spark_contact_offset_x = 0;
+spark_contact_offset_y = 0;
+
+
+// ====================================================
 // INTERNAL
 // ====================================================
 

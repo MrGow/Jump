@@ -13,9 +13,17 @@ var previous_alpha = draw_get_alpha();
 
 // ====================================================
 // BOSS HEALTH BAR
+//
+// Hide immediately when Chief dies.
+// Independent of the elevator docking sequence.
 // ====================================================
 
-if (boss_active && !sequence_complete)
+if (
+    boss_active &&
+    !sequence_complete &&
+    hp > 0 &&
+    elevator_state < 10
+)
 {
     // ================================================
     // POSITION — BOTTOM CENTRE

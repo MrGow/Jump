@@ -40,6 +40,19 @@ if (heavy_scrape)
 
 
     // --------------------------------------------
+    // Secondary sparks are smaller
+    // --------------------------------------------
+
+    if (spark_secondary)
+    {
+        _length = max(
+            1,
+            round(spark_size * _t)
+        );
+    }
+
+
+    // --------------------------------------------
     // Calculate diagonal trailing streak
     // --------------------------------------------
 
@@ -83,9 +96,11 @@ if (heavy_scrape)
 
     // --------------------------------------------
     // Thicker white-hot core
+    //
+    // Secondary sparks remain thin.
     // --------------------------------------------
 
-    if (_t > 0.4)
+    if (_t > 0.4 && !spark_secondary)
     {
         draw_set_colour(c_white);
 
@@ -96,6 +111,90 @@ if (heavy_scrape)
             _yy + 1,
             false
         );
+    }
+
+
+    // ============================================
+    // PLAYER CONTACT FLASH
+    // ============================================
+
+    if (spark_contact_timer > 0)
+    {
+        var _flash_x = round(
+            spark_contact_x
+        );
+
+        var _flash_y = round(
+            spark_contact_y
+        );
+
+        var _flash_t = clamp(
+            spark_contact_timer /
+            max(1, spark_contact_flash_frames),
+            0,
+            1
+        );
+
+
+        // ----------------------------------------
+        // Small blue-white outer glow
+        // ----------------------------------------
+
+        draw_set_colour(
+            make_colour_rgb(150, 205, 255)
+        );
+
+        draw_set_alpha(
+            _flash_t * 0.45
+        );
+
+        draw_rectangle(
+            _flash_x - 1,
+            _flash_y - 1,
+            _flash_x + 1,
+            _flash_y + 1,
+            false
+        );
+
+
+        // ----------------------------------------
+        // White-hot contact centre
+        // ----------------------------------------
+
+        draw_set_colour(c_white);
+
+        draw_set_alpha(_flash_t);
+
+        draw_point(
+            _flash_x,
+            _flash_y
+        );
+
+
+        // ----------------------------------------
+        // Brief cross-shaped impact
+        // ----------------------------------------
+
+        if (_flash_t > 0.5)
+        {
+            draw_set_alpha(
+                _flash_t * 0.75
+            );
+
+            draw_line(
+                _flash_x - 2,
+                _flash_y,
+                _flash_x + 2,
+                _flash_y
+            );
+
+            draw_line(
+                _flash_x,
+                _flash_y - 2,
+                _flash_x,
+                _flash_y + 2
+            );
+        }
     }
 
 

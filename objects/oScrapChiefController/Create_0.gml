@@ -1316,6 +1316,15 @@ reset_elevator = function()
         reset_ball();
     }
 
+    // Reset Chief independently of his detached chain.
+    with (oScrapChief)
+    {
+        reset_chief();
+        death_animation_complete = false;
+        death_offset_x = 0;
+        death_offset_y = 0;
+    }
+
 
     // --------------------------------------------
     // Synchronise normal camera
@@ -1753,7 +1762,7 @@ phase3_exit_speed = 2;
 phase3_return_speed = 8;
 phase3_return_seconds = 35;
 phase3_edge_extra = 24;
-phase3_lane_overlap = -8;
+phase3_lane_overlap = -10;
 phase3_second_max_distance = 3;
 phase3_final_warning_seconds = 3.0;
 phase3_started = false;
@@ -1887,6 +1896,14 @@ phase3_begin = function(_chief)
             car.visible = true;
             car.carriage_state = 3;
             car.create_attached_chain();
+
+            // Keep the ball and chain in front of the carriage.
+            ball.depth = car.depth - 10;
+            if (instance_exists(car.chain))
+            {
+                car.chain.depth = car.depth - 5;
+            }
+
             ball.active = true;
             ball.dangerous = false;
         }
@@ -2000,6 +2017,7 @@ phase3_pick_safe = function()
     for (var i = 0; i < array_length(choices); i++)
     {
         var lane = choices[i];
+        if (lane <= 0 || lane >= array_length(phase3_lane_cars) - 1) continue;
         if (lane == phase3_previous_safe) continue;
         if (phase3_wave == 2 && abs(lane - phase3_previous_safe) > phase3_second_max_distance) continue;
         array_push(valid, lane);
@@ -2155,7 +2173,7 @@ update_phase3 = function(_t, _chief)
     }
 };
 
-// FINAL PHASE — initial lunge test
+// FINAL PHASE — restrained animal
 final_cars = [];
 final_offsets = [];
 final_started = false;
@@ -2172,6 +2190,27 @@ final_retract_speed = 8;
 final_anticipation = 2;
 final_track_seconds = 2;
 final_hold_seconds = 0.6;
+final_release_offsets = [0, -40, 40];
+final_hop_counts = [2, 3, 3];
+final_refuge = 48;
+final_mouth_half_w = 24;
+final_mouth_half_h = 20;
+final_drop_gravity = 0.85;
+final_drop_drift = 1.8;
+final_hop_speed = 3.2;
+final_hop_up = 5.2;
+final_hop_gravity = 0.85;
+final_hop_pause = 0.18;
+final_extra_reach = 120;
+final_dir = 1;
+final_motion_frame = 0;
+final_hops = 0;
+final_pause = 0;
+final_vx = 0;
+final_vy = 0;
+final_pull_speed = 0;
+final_release_offset = 0;
+final_retracted = false;
 final_ball_lethal = true;
 final_ball_gravity = 0.65;
 
@@ -2195,6 +2234,7 @@ update_final = function(_chief)
         final_overheat = false;
         final_stage = 0;
         final_cycles = 0;
+        final_motion_frame = 0;
         final_timer = round(final_anticipation * room_speed);
         final_home_length = ch.target_length;
         final_home_offset = car.elevator_offset_x;
@@ -2245,34 +2285,67 @@ update_final = function(_chief)
     switch (final_stage)
     {
         case 0:
-            if (final_timer <= 0) { final_stage = 1; final_timer = round(final_track_seconds * room_speed); }
+            // Initial struggle while the empty carriages depart.
+            if (final_timer <= 0) { final_stage = 1; final_timer = round(1.5 * room_speed); }
             break;
         case 1:
-            var player = instance_find(oPlayer, 0);
-            if (instance_exists(player))
+            if (final_timer == round(1.5 * room_speed) - 1)
             {
-                var target = clamp((player.bbox_left + player.bbox_right) * 0.5, platform.bbox_left + 24, platform.bbox_right - 24) - centre;
-                car.elevator_offset_x += clamp(target - car.elevator_offset_x, -final_track_speed, final_track_speed);
+                var player = instance_find(oPlayer, 0);
+                if (instance_exists(player))
+                {
+                    var side = sign((player.bbox_left + player.bbox_right)*0.5 - (centre + final_release_offsets[final_cycles]));
+                    if (side != 0) final_dir = side;
+                }
             }
-            if (final_timer <= 0) { final_stage = 2; car.set_release_warning(true); }
+            // Fixed release lanes, adjusted for the actual mouth position.
+            var mouth_shift = _chief.spit_mouth_offset_x - _chief.ball_attach_offset_x;
+            if (final_dir > 0) mouth_shift = -mouth_shift;
+            var lo = platform.bbox_left + platform.surface_inset_left + final_refuge + final_mouth_half_w - mouth_shift;
+            var hi = platform.bbox_right - platform.surface_inset_right - final_refuge - final_mouth_half_w - mouth_shift;
+            var target = clamp(centre + final_release_offsets[final_cycles] - mouth_shift, min(lo,hi), max(lo,hi)) - centre;
+            car.elevator_offset_x += clamp(target - car.elevator_offset_x, -final_track_speed, final_track_speed);
+            if (final_timer <= 0 && abs(car.attachment_x - (centre + target)) <= 2)
+            {
+                final_release_offset = target;
+                
+                final_motion_frame = 0;
+                final_vx = final_dir * final_drop_drift;
+                final_vy = 2;
+                final_hops = 0;
+                final_pause = 0;
+                final_retracted = false;
+                final_stage = 2;
+                car.set_release_warning(true);
+            }
             break;
         case 2:
-            if (_chief.grounded) { final_stage = 3; final_timer = round(final_hold_seconds * room_speed); }
+            if (_chief.grounded)
+            {
+                final_stage = 3;
+                final_pause = round(final_hop_pause * room_speed);
+            }
             break;
         case 3:
-            if (final_timer <= 0) { final_stage = 4; car.set_release_warning(false); }
+            if (final_hops >= final_hop_counts[final_cycles] && _chief.grounded)
+            {
+                final_stage = 4;
+                final_motion_frame = 0;
+                final_pull_speed = 0;
+                car.set_release_warning(false);
+            }
             break;
         case 4:
-            if (abs(ch.chain_length - final_home_length) <= 0.1)
+            if (final_retracted)
             {
                 final_cycles++;
                 if (final_cycles >= 3) final_stage = 5;
-                else { final_stage = 1; final_timer = round(final_track_seconds * room_speed); }
+                else { final_stage = 1; final_timer = round(1.5 * room_speed); }
             }
             break;
         case 5:
             car.elevator_offset_x += clamp(final_home_offset - car.elevator_offset_x, -final_track_speed, final_track_speed);
-            if (abs(car.elevator_offset_x - final_home_offset) <= 0.1 && state_timer <= 0)
+            if (abs(car.attachment_x - (centre + final_home_offset)) <= 2 && state_timer <= 0)
             {
                 _chief.chief_state = 5;
                 _chief.grounded = false;
