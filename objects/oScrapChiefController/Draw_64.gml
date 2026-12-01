@@ -49,7 +49,7 @@ if (
     // ================================================
     // COLOURS
     //
-    // Same palette as Pursuer IX.
+    // Ice-blue palette for improved visibility.
     // ================================================
 
     var frame_col =
@@ -59,10 +59,10 @@ if (
         make_color_rgb(43, 49, 62);
 
     var fill_col =
-        make_color_rgb(238, 69, 49);
+        make_color_rgb(101, 197, 233);
 
     var edge_col =
-        make_color_rgb(255, 161, 72);
+        make_color_rgb(193, 239, 255);
 
     var name_col =
         make_color_rgb(225, 235, 240);
@@ -251,7 +251,7 @@ if (
 
 
     // ================================================
-    // ORANGE EDGE
+    // ICE-BLUE EDGE
     // ================================================
 
     draw_set_color(edge_col);
@@ -264,7 +264,6 @@ if (
         true
     );
 }
-
 
 // ====================================================
 // EXISTING ELEVATOR DEBUG
