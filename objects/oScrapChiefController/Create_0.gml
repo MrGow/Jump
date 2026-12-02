@@ -48,7 +48,8 @@ phase1_overheat_retry_timer = 0;
 phase2_seconds = 40;
 overheat2_seconds = 8;
 
-phase3_seconds = 40;
+phase3_seconds = 55;
+phase3_original_travel_seconds = 40;
 overheat3_seconds = 8;
 
 gnash_seconds = 21;
@@ -76,12 +77,15 @@ moving_seconds =
     intro_seconds +
     phase1_seconds +
     phase2_seconds +
-    phase3_seconds +
+    phase3_original_travel_seconds +
     dock_seconds;
 
 base_speed =
     travel_distance /
     max(1, moving_seconds * room_speed);
+
+normal_base_speed = base_speed;
+phase3_base_speed = normal_base_speed * phase3_original_travel_seconds / phase3_seconds;
 
 
 // ====================================================
@@ -315,6 +319,9 @@ get_state_frames = function(_state)
 set_state = function(_new_state)
 {
     elevator_state = _new_state;
+
+    // Preserve the original travel distance and all other phase speeds.
+    base_speed = (_new_state == 7) ? phase3_base_speed : normal_base_speed;
 
     state_timer = get_state_frames(_new_state);
 
@@ -1188,6 +1195,7 @@ reset_elevator = function()
     boss_active = false;
 
     elevator_state = 0;
+    base_speed = normal_base_speed;
     victory_elapsed_frames = 0;
 
     state_timer = 0;
@@ -1483,7 +1491,6 @@ phase2_original_offsets = [];
 phase2_carriages = [];
 phase2_barrage_times = [23, 26.5, 30, 33.5];
 
-
 reset_phase2 = function()
 {
     for (var i = 0; i < array_length(phase2_carriages); i++)
@@ -1596,6 +1603,7 @@ phase2_drop = function()
     }
     return true;
 };
+
 
 phase2_retract = function()
 {
@@ -1874,7 +1882,15 @@ for (var i = 0; i < array_length(phase2_carriages); i++)
 phase3_entry_speed = 2;
 phase3_exit_speed = 2.3;
 phase3_return_speed = 2;
-phase3_return_seconds = 35;
+phase3_return_seconds = 50;
+phase3_right_warning_time = 8;
+phase3_first_warning_time = 15;
+phase3_second_warning_time = 22;
+phase3_alternate_warning_time = 29;
+phase3_flicker_time = 36;
+phase3_travel_light_time = 39;
+phase3_lock_time = 44;
+phase3_overheat_prep_time = 53;
 phase3_edge_extra = 24;
 phase3_lane_overlap = -14;
 phase3_second_max_distance = 3;
@@ -1936,7 +1952,7 @@ reset_phase3 = function()
     phase3_safe = -1;
     phase3_previous_safe = -1;
     phase3_light_tick = -1;
-    phase3_next_hop = 25;
+    phase3_next_hop = phase3_travel_light_time;
     phase3_direction = 1;
     phase3_overheat_started = false;
     phase3_retry = false;
@@ -2084,7 +2100,7 @@ phase3_wave = 0;
 phase3_safe = -1;
 phase3_previous_safe = -1;
 phase3_light_tick = -1;
-phase3_next_hop = 25;
+phase3_next_hop = phase3_travel_light_time;
 phase3_direction = 1;
 phase3_overheat_started = false;
 phase3_retry = false;
@@ -2146,6 +2162,34 @@ phase3_show_safe = function(_safe)
         if (instance_exists(phase3_lane_cars[i])) phase3_lane_cars[i].set_release_warning(i != _safe);
 };
 
+// Pattern 0: right half. Pattern 1: alternating, starting at the left.
+// Lane array is ordered left to right. Warning true = falling (green).
+phase3_pattern_falls = function(_lane, _pattern)
+{
+    if (_pattern == 0) return _lane >= ceil(array_length(phase3_lane_cars) * 0.5);
+    return (_lane mod 2) == 0;
+};
+
+phase3_show_pattern = function(_pattern)
+{
+    for (var i = 0; i < array_length(phase3_lane_cars); i++)
+        if (instance_exists(phase3_lane_cars[i]))
+            phase3_lane_cars[i].set_release_warning(phase3_pattern_falls(i, _pattern));
+};
+
+phase3_drop_pattern = function(_pattern)
+{
+    if (!phase3_lanes_ready()) return false;
+    for (var i = 0; i < array_length(phase3_lane_cars); i++)
+    {
+        if (!phase3_pattern_falls(i, _pattern)) continue;
+        var b = phase3_lane_cars[i].chain.payload;
+        b.begin_slam();
+        b.begin_slam_descent();
+    }
+    return true;
+};
+
 phase3_drop = function()
 {
     if (phase3_safe < 0 || !phase3_lanes_ready()) return false;
@@ -2191,12 +2235,24 @@ update_phase3 = function(_t, _chief)
     if (!phase3_started) return;
     if (phase3_returning)
     {
-        if ((phase3_retry || _t >= 38) && phase3_return_ready() && !phase3_overheat_started && instance_exists(_chief))
+        if ((phase3_retry || _t >= phase3_overheat_prep_time) && phase3_return_ready() && !phase3_overheat_started && instance_exists(_chief))
             if (_chief.begin_overheat()) phase3_overheat_started = true;
         return;
     }
     if (!phase3_lanes_ready()) return;
-    if (phase3_wave == 0 && _t >= 8)
+    // New opening pattern; stationary retry skips it.
+    if (phase3_wave == 0 && !phase3_retry && _t >= phase3_right_warning_time)
+    {
+        phase3_show_pattern(0);
+        phase3_warning_until = _t + 3;
+        phase3_wave = 8;
+    }
+    else if (phase3_wave == 8 && _t >= phase3_warning_until)
+    {
+        if (phase3_drop_pattern(0)) phase3_wave = 9;
+    }
+    else if ((phase3_retry && phase3_wave == 0 && _t >= 8) ||
+             (!phase3_retry && phase3_wave == 9 && _t >= phase3_first_warning_time))
     {
         phase3_safe = phase3_pick_safe();
         if (phase3_safe < 0) return;
@@ -2208,7 +2264,7 @@ update_phase3 = function(_t, _chief)
     {
         if (phase3_drop()) phase3_wave = 2;
     }
-    else if (phase3_wave == 2 && !phase3_retry && _t >= 15)
+    else if (phase3_wave == 2 && !phase3_retry && _t >= phase3_second_warning_time)
     {
         phase3_safe = phase3_pick_safe();
         if (phase3_safe < 0) return;
@@ -2220,11 +2276,21 @@ update_phase3 = function(_t, _chief)
     {
         if (phase3_drop()) phase3_wave = 4;
     }
-    else if (phase3_wave == 4 && _t >= 22)
+    else if (phase3_wave == 4 && _t >= phase3_alternate_warning_time)
     {
-        if (_t < 25)
+        phase3_show_pattern(1);
+        phase3_warning_until = _t + 3;
+        phase3_wave = 10;
+    }
+    else if (phase3_wave == 10 && _t >= phase3_warning_until)
+    {
+        if (phase3_drop_pattern(1)) phase3_wave = 11;
+    }
+    else if (phase3_wave == 11 && _t >= phase3_flicker_time)
+    {
+        if (_t < phase3_travel_light_time)
         {
-            var tick = floor((_t - 22) * 12 / (1 + (_t - 22) * 0.65));
+            var tick = floor((_t - phase3_flicker_time) * 12 / (1 + (_t - phase3_flicker_time) * 0.65));
             if (tick != phase3_light_tick)
             {
                 phase3_light_tick = tick;
@@ -2244,7 +2310,7 @@ update_phase3 = function(_t, _chief)
     }
     else if (phase3_wave == 5)
     {
-        if (_t < 30 && _t >= phase3_next_hop)
+        if (_t < phase3_lock_time && _t >= phase3_next_hop)
         {
             var choices = phase3_safe_candidates();
             var pos = -1;
@@ -2254,9 +2320,9 @@ update_phase3 = function(_t, _chief)
             var next = clamp(pos + phase3_direction, 0, array_length(choices)-1);
             phase3_safe = choices[next];
             phase3_show_safe(phase3_safe);
-            phase3_next_hop = _t + lerp(0.18, 0.65, clamp((_t-25)/5,0,1));
+            phase3_next_hop = _t + lerp(0.18, 0.65, clamp((_t-phase3_travel_light_time)/max(0.01, phase3_lock_time-phase3_travel_light_time),0,1));
         }
-        if (_t >= 30)
+        if (_t >= phase3_lock_time)
         {
             // Lock the nearest valid interior lane, then give a full warning.
             var choices = phase3_safe_candidates();
