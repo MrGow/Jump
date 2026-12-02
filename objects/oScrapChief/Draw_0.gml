@@ -186,7 +186,7 @@ if (roar_fx_active)
 // DEBUG
 // ====================================================
 
-if (debug_draw)
+/*if (debug_draw)
 {
     // Chief visual bounds.
     // Account for mirrored final phase animation.

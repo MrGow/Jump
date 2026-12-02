@@ -61,6 +61,48 @@ if (elevator_state == 11)
 
 total_timer++;
 
+// Victory has its own clock; docking ends by distance, not a deadline.
+if (elevator_state == 10)
+{
+    victory_elapsed_frames++;
+
+    var pause_frames = max(0, round(victory_pause_seconds * room_speed));
+    var accel_frames = max(1, round(victory_acceleration_seconds * room_speed));
+    var moving_frames = victory_elapsed_frames - pause_frames;
+
+    if (moving_frames <= 0)
+    {
+        platform_move_x = 0;
+        current_speed = 0;
+        target_speed = 0;
+        exit;
+    }
+
+    if (moving_frames == 1)
+    {
+        platform.jolt_strength = engage_jolt_strength;
+        platform.jolt_timer = engage_jolt_frames;
+    }
+
+    var u = clamp(moving_frames / accel_frames, 0, 1);
+    target_speed = base_speed;
+    current_speed = base_speed * u * u * (3 - 2 * u);
+
+    var remaining = max(0, end_platform_x - platform.x);
+    platform_move_x = min(current_speed, remaining);
+    state_timer = ceil(remaining / max(0.001, base_speed));
+
+    if (remaining <= 0.001)
+    {
+        platform_move_x = 0;
+        current_speed = 0;
+        target_speed = 0;
+        sequence_complete = true;
+        set_state(11);
+    }
+    exit;
+}
+
 state_timer = max(0, state_timer - 1);
 
 
@@ -72,8 +114,7 @@ var should_move =
     elevator_state == 2 ||
     elevator_state == 3 ||
     elevator_state == 5 ||
-    elevator_state == 7 ||
-    elevator_state == 10;
+    elevator_state == 7;
 
 if (should_move)
 {
@@ -114,13 +155,40 @@ var chief = instance_find(oScrapChief, 0);
 
 
 // ====================================================
+// CINEMATIC INTRODUCTION
+// ====================================================
+
+if (!intro_cinematic_complete)
+{
+    if (instance_exists(chief) && chief.intro_roar_complete)
+    {
+        var frames = max(1, round(intro_bar_out_seconds * room_speed));
+        intro_bar_progress = max(0, intro_bar_progress - 1 / frames);
+        if (intro_bar_progress <= 0.000001)
+        {
+            intro_bar_progress = 0;
+            intro_cinematic_complete = true;
+        }
+    }
+    else
+    {
+        var frames = max(1, round(intro_bar_in_seconds * room_speed));
+        intro_bar_progress = min(1, intro_bar_progress + 1 / frames);
+    }
+}
+
+
+// ====================================================
 // PHASE 1
 // ====================================================
 
 if (elevator_state == 3 && boss_active)
 {
-    update_phase1_attacks();
-    update_phase1_spitting();
+    if (intro_cinematic_complete)
+    {
+        update_phase1_attacks();
+        update_phase1_spitting();
+    }
 
     var phase_elapsed =
         (get_state_frames(3) - state_timer) /
@@ -516,25 +584,4 @@ if (state_timer <= 0)
     }
 
 
-    // ============================================
-    // VICTORY / DOCKING
-    // ============================================
-
-    else if (elevator_state == 10)
-    {
-        var remaining = end_platform_x - platform.x;
-
-        if (remaining > 0.001)
-        {
-            platform_move_x = remaining;
-        }
-        else
-        {
-            platform_move_x = 0;
-
-            sequence_complete = true;
-
-            set_state(11);
-        }
-    }
 }

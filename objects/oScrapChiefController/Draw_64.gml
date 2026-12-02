@@ -12,8 +12,53 @@ var previous_alpha = draw_get_alpha();
 
 
 // ====================================================
+// CINEMATIC INTRODUCTION
+// ====================================================
+
+var cinematic_t = clamp(
+    intro_bar_progress,
+    0,
+    1
+);
+
+var cinematic_eased =
+    cinematic_t *
+    cinematic_t *
+    (3 - 2 * cinematic_t);
+
+var cinematic_height = round(
+    intro_bar_height *
+    cinematic_eased
+);
+
+var boss_hud_alpha = 0;
+
+if (intro_cinematic_complete)
+{
+    boss_hud_alpha = 1;
+}
+else
+{
+    var chief = instance_find(
+        oScrapChief,
+        0
+    );
+
+    if (instance_exists(chief))
+    {
+        if (chief.intro_roar_complete)
+        {
+            boss_hud_alpha =
+                1 - cinematic_eased;
+        }
+    }
+}
+
+
+// ====================================================
 // BOSS HEALTH BAR
 //
+// Fade in as cinematic bars retract.
 // Hide immediately when Chief dies.
 // Independent of the elevator docking sequence.
 // ====================================================
@@ -22,7 +67,8 @@ if (
     boss_active &&
     !sequence_complete &&
     hp > 0 &&
-    elevator_state < 10
+    elevator_state < 10 &&
+    boss_hud_alpha > 0
 )
 {
     // ================================================
@@ -70,7 +116,7 @@ if (
     var shadow_col =
         make_color_rgb(5, 8, 12);
 
-    draw_set_alpha(1);
+    draw_set_alpha(boss_hud_alpha);
 
 
     // ================================================
@@ -265,11 +311,62 @@ if (
     );
 }
 
+
+// ====================================================
+// CINEMATIC BLACK BARS
+//
+// Draw over the boss HUD while retracting.
+// Independent of camera zoom and screen shake.
+// ====================================================
+
+if (
+    sequence_active &&
+    !sequence_complete &&
+    cinematic_height > 0
+)
+{
+    var cinematic_gui_w =
+        display_get_gui_width();
+
+    var cinematic_gui_h =
+        display_get_gui_height();
+
+    draw_set_alpha(1);
+    draw_set_color(c_black);
+
+
+    // ================================================
+    // TOP BAR
+    // ================================================
+
+    draw_rectangle(
+        0,
+        0,
+        cinematic_gui_w,
+        cinematic_height - 1,
+        false
+    );
+
+
+    // ================================================
+    // BOTTOM BAR
+    // ================================================
+
+    draw_rectangle(
+        0,
+        cinematic_gui_h - cinematic_height,
+        cinematic_gui_w,
+        cinematic_gui_h,
+        false
+    );
+}
+
+
 // ====================================================
 // EXISTING ELEVATOR DEBUG
 // ====================================================
 
-if (debug_elevator)
+/*if (debug_elevator)
 {
     draw_set_font(previous_font);
 

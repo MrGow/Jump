@@ -51,8 +51,21 @@ overheat2_seconds = 8;
 phase3_seconds = 40;
 overheat3_seconds = 8;
 
-gnash_seconds = 18;
+gnash_seconds = 21;
 dock_seconds = 12;
+
+// Victory presentation (independent of travel duration).
+// Cinematic introduction (logical GUI pixels).
+intro_bar_height = 24;
+intro_bar_in_seconds = 0.6;
+intro_bar_out_seconds = 0.6;
+intro_bar_progress = 0;
+intro_cinematic_complete = false;
+
+victory_pause_seconds = 3.0;
+victory_acceleration_seconds = 1.5;
+victory_camera_delay_seconds = 3.0;
+victory_elapsed_frames = 0;
 
 
 // ====================================================
@@ -304,6 +317,14 @@ set_state = function(_new_state)
     elevator_state = _new_state;
 
     state_timer = get_state_frames(_new_state);
+
+    if (_new_state == 10)
+    {
+        victory_elapsed_frames = 0;
+        platform_move_x = 0;
+        current_speed = 0;
+        target_speed = 0;
+    }
 
     if (debug_elevator)
     {
@@ -1070,6 +1091,9 @@ start_elevator = function()
     // Activate sequence
     // --------------------------------------------
 
+    intro_bar_progress = 0;
+    intro_cinematic_complete = false;
+
     sequence_active = true;
     sequence_complete = false;
 
@@ -1100,10 +1124,18 @@ start_elevator = function()
     // Death zone
     // --------------------------------------------
 
-    elevator_death_zone = instance_find(
-        oDeathZone,
-        0
-    );
+    elevator_death_zone = noone;
+
+	for (var i = 0; i < instance_number(oDeathZone); i++)
+	{
+		var dz = instance_find(oDeathZone, i);
+
+		if (dz.zone_name == "scrap_chief_elevator")
+		{
+			elevator_death_zone = dz;
+			break;
+		}
+	}
 
     if (instance_exists(elevator_death_zone))
     {
@@ -1147,12 +1179,16 @@ start_elevator = function()
 
 reset_elevator = function()
 {
+    intro_bar_progress = 0;
+    intro_cinematic_complete = false;
+
     sequence_active = false;
     sequence_complete = false;
 
     boss_active = false;
 
     elevator_state = 0;
+    victory_elapsed_frames = 0;
 
     state_timer = 0;
     total_timer = 0;
@@ -1377,7 +1413,7 @@ camera_normal_width = 640;
 camera_normal_height = 360;
 camera_boss_zoom = 1.15;
 camera_zoom_out_seconds = 2.0;
-camera_zoom_in_seconds = 2.0;
+camera_zoom_in_seconds = 2.5;
 camera_zoom_vertical_bias = 0.5;
 
 // ====================================================
@@ -1424,6 +1460,11 @@ phase2_first_started = false;
 phase2_combined_sweep_speed = 1.2;
 phase2_edge_barrier_inset = 24;
 phase2_edge_position_speed = 3.0;
+
+// Staged inward yanks between scrap barrages (pixels per ball).
+phase2_barrier_yank_distance = 48;
+phase2_barrier_close_speed = 2.4;
+phase2_barrier_min_gap = 160;
 phase2_release_warning_seconds = 1.0;
 phase2_spacing_speed = 1.5;
 phase2_sweep_margin = -24;
@@ -1441,6 +1482,7 @@ phase2_retry_frame = 0;
 phase2_original_offsets = [];
 phase2_carriages = [];
 phase2_barrage_times = [23, 26.5, 30, 33.5];
+
 
 reset_phase2 = function()
 {
@@ -1612,21 +1654,87 @@ update_phase2 = function(_t, _chief)
                 left_ball = right_ball;
                 right_ball = swap_ball;
             }
-            var ready = true;
-            for (var i = 0; i < array_length(phase2_carriages); i++)
+            // ====================================================
+            // YANK INWARD AFTER EACH COMPLETED BARRAGE
+            // ====================================================
+            var closing_active = edge_hold && phase2_cycle == 2 &&
+                left_ball.slam_state == 3 && right_ball.slam_state == 3;
+            var close_amount = 0;
+            if (closing_active && instance_exists(_chief))
             {
-                var car = phase2_carriages[i];
-                var target = phase2_original_offsets[i];
-                if (edge_hold)
-                {
-                    if (car == left_ball.carriage)
-                        target = platform.bbox_left + platform.surface_inset_left - centre + left_ball.ball_attach_offset_x - left_ball.ball_width + phase2_edge_barrier_inset;
-                    else if (car == right_ball.carriage)
-                        target = platform.bbox_right - platform.surface_inset_right - centre + right_ball.ball_attach_offset_x - phase2_edge_barrier_inset;
-                }
-                car.elevator_offset_x += clamp(target - car.elevator_offset_x, -phase2_edge_position_speed, phase2_edge_position_speed);
-                if (abs(target - car.elevator_offset_x) > 0.1) ready = false;
+                // The index counts STARTED barrages, not completed ones.
+                // Hold the current width until the spit animation finishes.
+                var completed = phase2_barrage_index - (_chief.spit_active ? 1 : 0);
+                var stages = clamp(completed, 0, max(0, array_length(phase2_barrage_times) - 1));
+                var initial_gap = platform.bbox_right - platform.surface_inset_right
+                    - platform.bbox_left - platform.surface_inset_left
+                    - 2 * phase2_edge_barrier_inset;
+                var max_close = max(0, (initial_gap - phase2_barrier_min_gap) * 0.5);
+                close_amount = min(stages * phase2_barrier_yank_distance, max_close);
             }
+
+// ====================================================
+// POSITION CARRIAGES
+// ====================================================
+
+var ready = true;
+
+for (var i = 0; i < array_length(phase2_carriages); i++)
+{
+    var car = phase2_carriages[i];
+    var target = phase2_original_offsets[i];
+
+    var move_speed =
+        phase2_edge_position_speed;
+
+    if (edge_hold)
+    {
+        if (car == left_ball.carriage)
+        {
+            target =
+                platform.bbox_left +
+                platform.surface_inset_left -
+                centre +
+                left_ball.ball_attach_offset_x -
+                left_ball.ball_width +
+                phase2_edge_barrier_inset +
+                close_amount;
+
+            if (closing_active)
+            {
+                move_speed =
+                    phase2_barrier_close_speed;
+            }
+        }
+        else if (car == right_ball.carriage)
+        {
+            target =
+                platform.bbox_right -
+                platform.surface_inset_right -
+                centre +
+                right_ball.ball_attach_offset_x -
+                phase2_edge_barrier_inset -
+                close_amount;
+
+            if (closing_active)
+            {
+                move_speed =
+                    phase2_barrier_close_speed;
+            }
+        }
+    }
+
+    car.elevator_offset_x += clamp(
+        target - car.elevator_offset_x,
+        -move_speed,
+        move_speed
+    );
+
+    if (abs(target - car.elevator_offset_x) > 0.1)
+    {
+        ready = false;
+    }
+}
             phase2_spread = edge_hold || !ready ? phase2_extra_spacing : 0;
             if (_t >= 21 && edge_hold && ready && phase2_cycle != 2)
             {
@@ -1639,7 +1747,11 @@ update_phase2 = function(_t, _chief)
                 {
                     if (_t >= phase2_barrage_times[phase2_barrage_index])
                     {
-                        if (!_chief.spit_active)
+                        // Do not launch the next barrage while the barriers are still yanking.
+                        var barriers_settled = ready &&
+                            abs((left_ball.x + left_ball.ball_attach_offset_x) - left_ball.carriage.attachment_x) <= 5 &&
+                            abs((right_ball.x + right_ball.ball_attach_offset_x) - right_ball.carriage.attachment_x) <= 5;
+                        if (!_chief.spit_active && barriers_settled)
                         {
                             _chief.barrage_count = 4;
                             _chief.barrage_pattern = phase2_barrage_index;
@@ -1754,15 +1866,17 @@ update_phase2 = function(_t, _chief)
     }
 };
 
+
+
 // ====================================================
 // PHASE 3 — MASS DEMOLITION
 // ====================================================
 phase3_entry_speed = 2;
-phase3_exit_speed = 2;
+phase3_exit_speed = 2.3;
 phase3_return_speed = 2;
 phase3_return_seconds = 35;
 phase3_edge_extra = 24;
-phase3_lane_overlap = -10;
+phase3_lane_overlap = -14;
 phase3_second_max_distance = 3;
 phase3_final_warning_seconds = 3.0;
 phase3_started = false;
@@ -2173,46 +2287,49 @@ update_phase3 = function(_t, _chief)
     }
 };
 
-// FINAL PHASE — restrained animal
+// FINAL PHASE — continuous gnashing pursuit
 final_cars = [];
 final_offsets = [];
 final_started = false;
 final_overheat = false;
 final_stage = 0;
 final_timer = 0;
-final_cycles = 0;
 final_home_length = 0;
 final_home_offset = 0;
-final_track_speed = 4;
 final_depart_speed = 6;
-final_drop_speed = 14;
-final_retract_speed = 8;
+final_track_speed = 2.4;
 final_anticipation = 2;
-final_track_seconds = 2;
-final_hold_seconds = 0.6;
-final_release_offsets = [0, -40, 40];
-final_hop_counts = [2, 3, 3];
+final_swing_seconds = 5;
+final_dive_warning = 0.65;
+final_pursuit_seconds = 4;
+final_second_swing_seconds = 5;
+final_swing_accel = 0.32;
+final_swing_speed = 5.5;
+final_swing_reach = 105;
+final_extra_reach = 150;
+final_drop_gravity = 0.85;
+final_drop_speed = 12;
+final_hop_speed = 3.8;
+final_hop_up = 6.5;
+final_hop_gravity = 0.85;
+final_hop_pause = 0.42;
+final_retract_speed = 7;
 final_refuge = 48;
 final_mouth_half_w = 24;
 final_mouth_half_h = 20;
-final_drop_gravity = 0.85;
-final_drop_drift = 1.8;
-final_hop_speed = 3.2;
-final_hop_up = 5.2;
-final_hop_gravity = 0.85;
-final_hop_pause = 0.18;
-final_extra_reach = 120;
-final_dir = 1;
-final_motion_frame = 0;
-final_hops = 0;
-final_pause = 0;
-final_vx = 0;
-final_vy = 0;
-final_pull_speed = 0;
-final_release_offset = 0;
-final_retracted = false;
 final_ball_lethal = true;
 final_ball_gravity = 0.65;
+final_dir = -1;
+final_motion_frame = 0;
+final_vx = 0;
+final_vy = 0;
+final_pause = 0;
+final_pull_speed = 0;
+final_retracted = false;
+final_target_x = 0;
+final_animation_speed = 1;
+final_finish_grace_seconds = 5;
+final_finish_wait = 0;
 
 update_final = function(_chief)
 {
@@ -2233,7 +2350,13 @@ update_final = function(_chief)
         final_started = true;
         final_overheat = false;
         final_stage = 0;
-        final_cycles = 0;
+        final_dir = -1;
+        final_vx = 0; final_vy = 0;
+        final_pause = 0; final_pull_speed = 0;
+        final_retracted = false;
+        final_target_x = centre;
+        final_animation_speed = 0.8;
+        final_finish_wait = 0;
         final_motion_frame = 0;
         final_timer = round(final_anticipation * room_speed);
         final_home_length = ch.target_length;
@@ -2245,7 +2368,9 @@ update_final = function(_chief)
         {
             if (ball_id == 0 || ball_id == 1)
             {
-                if (instance_exists(chain)) { with (chain) instance_destroy(); }
+                var old_chain = chain;
+                chain = noone;
+                if (instance_exists(old_chain)) { with (old_chain) instance_destroy(); }
                 chain = noone;
                 carriage = noone;
                 chain_attached = false;
@@ -2281,76 +2406,78 @@ update_final = function(_chief)
         }
         return;
     }
+    var player = instance_find(oPlayer, 0);
+    var px = centre;
+    if (instance_exists(player)) px = (player.bbox_left + player.bbox_right) * 0.5;
+    var side = sign(px - _chief.chain_attach_x);
     final_timer = max(0, final_timer - 1);
+    // Watchdog: never wait indefinitely for ground contact or retraction.
+    if (state_timer <= 0)
+    {
+        final_finish_wait++;
+        if (final_finish_wait >= round(final_finish_grace_seconds * room_speed) && final_stage != 5)
+        {
+            final_stage = 5;
+            final_retracted = false;
+            final_pull_speed = 0;
+        }
+    }
     switch (final_stage)
     {
-        case 0:
-            // Initial struggle while the empty carriages depart.
-            if (final_timer <= 0) { final_stage = 1; final_timer = round(1.5 * room_speed); }
+        case 0: // Initial struggle
+            if (final_timer <= 0) { final_stage = 1; final_timer = round(final_swing_seconds * room_speed); }
             break;
-        case 1:
-            if (final_timer == round(1.5 * room_speed) - 1)
+        case 1: // First swinging pursuit
+        case 6: // Faster second swinging pursuit
+            final_animation_speed = final_stage == 6 ? 1.8 : 1.25;
+            if (abs(px - _chief.chain_attach_x) > 18) final_dir = side;
+            final_target_x = px;
+            car.elevator_offset_x += clamp(clamp(px-centre,-90,90)-car.elevator_offset_x,-final_track_speed,final_track_speed);
+            if (final_timer <= 0)
             {
-                var player = instance_find(oPlayer, 0);
-                if (instance_exists(player))
-                {
-                    var side = sign((player.bbox_left + player.bbox_right)*0.5 - (centre + final_release_offsets[final_cycles]));
-                    if (side != 0) final_dir = side;
-                }
+                if (final_stage == 6) { final_stage = 5; final_retracted = false; final_pull_speed = 0; }
+                else { final_stage = 7; final_timer = round(final_dive_warning * room_speed); car.set_release_warning(true); }
             }
-            // Fixed release lanes, adjusted for the actual mouth position.
-            var mouth_shift = _chief.spit_mouth_offset_x - _chief.ball_attach_offset_x;
-            if (final_dir > 0) mouth_shift = -mouth_shift;
-            var lo = platform.bbox_left + platform.surface_inset_left + final_refuge + final_mouth_half_w - mouth_shift;
-            var hi = platform.bbox_right - platform.surface_inset_right - final_refuge - final_mouth_half_w - mouth_shift;
-            var target = clamp(centre + final_release_offsets[final_cycles] - mouth_shift, min(lo,hi), max(lo,hi)) - centre;
-            car.elevator_offset_x += clamp(target - car.elevator_offset_x, -final_track_speed, final_track_speed);
-            if (final_timer <= 0 && abs(car.attachment_x - (centre + target)) <= 2)
-            {
-                final_release_offset = target;
-                
-                final_motion_frame = 0;
-                final_vx = final_dir * final_drop_drift;
-                final_vy = 2;
-                final_hops = 0;
-                final_pause = 0;
-                final_retracted = false;
-                final_stage = 2;
-                car.set_release_warning(true);
-            }
+            break;
+        case 7: // Lock the dive target; give JumpBot time to react
+            final_animation_speed = 1.6;
+            if (final_timer <= 0) { final_stage = 2; final_vy = max(2,final_vy); }
             break;
         case 2:
-            if (_chief.grounded)
-            {
-                final_stage = 3;
-                final_pause = round(final_hop_pause * room_speed);
-            }
+            if (_chief.grounded) { final_stage = 3; final_timer = round(final_pursuit_seconds * room_speed); final_pause = round(final_hop_pause * room_speed); }
             break;
         case 3:
-            if (final_hops >= final_hop_counts[final_cycles] && _chief.grounded)
-            {
-                final_stage = 4;
-                final_motion_frame = 0;
-                final_pull_speed = 0;
-                car.set_release_warning(false);
-            }
+            final_animation_speed = 1.65;
+            if (final_timer <= 0 && _chief.grounded) { final_stage = 4; final_pull_speed = 0; final_retracted = false; car.set_release_warning(false); }
             break;
         case 4:
-            if (final_retracted)
-            {
-                final_cycles++;
-                if (final_cycles >= 3) final_stage = 5;
-                else { final_stage = 1; final_timer = round(1.5 * room_speed); }
-            }
+            final_animation_speed = 1.9;
+            if (final_retracted) { final_stage = 6; final_timer = round(final_second_swing_seconds * room_speed); final_vx = final_dir * 2; }
             break;
         case 5:
-            car.elevator_offset_x += clamp(final_home_offset - car.elevator_offset_x, -final_track_speed, final_track_speed);
-            if (abs(car.attachment_x - (centre + final_home_offset)) <= 2 && state_timer <= 0)
+            final_animation_speed = 0.55;
+            car.set_release_warning(false);
+            car.elevator_offset_x += clamp(final_home_offset-car.elevator_offset_x,-final_track_speed,final_track_speed);
+            if (state_timer <= 0 && ((final_retracted && abs(car.attachment_x-(centre+final_home_offset)) <= 2) || final_finish_wait >= round((final_finish_grace_seconds + 3) * room_speed)))
             {
+                // Synchronise the endpoint before returning to normal Verlet physics.
+                ch.chain_length = final_home_length;
+                ch.target_length = final_home_length;
+                for (var j = 0; j <= ch.segment_count; j++)
+                {
+                    ch.point_x[j] = car.attachment_x;
+                    ch.point_y[j] = car.attachment_y + final_home_length * j / max(1, ch.segment_count);
+                    ch.previous_x[j] = ch.point_x[j];
+                    ch.previous_y[j] = ch.point_y[j];
+                }
+                _chief.x = car.attachment_x - _chief.ball_attach_offset_x;
+                _chief.y = car.attachment_y + final_home_length - _chief.ball_attach_offset_y;
+                _chief.update_attachment();
                 _chief.chief_state = 5;
                 _chief.grounded = false;
                 _chief.set_chief_animation(spriteScrapChiefIdle);
                 if (_chief.begin_overheat()) final_overheat = true;
+                else { _chief.chief_state = 13; _chief.set_chief_animation(spriteScrapChiefFinalPhaseLoop); }
             }
             break;
     }

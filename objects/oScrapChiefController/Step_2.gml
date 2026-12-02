@@ -1,5 +1,42 @@
 /// oScrapChiefController — End Step
+// ====================================================
+// ELEVATOR — GUARANTEED FALL DEATH
+//
+// Independent of death-zone rectangles, camera
+// position and horizontal player position.
+//
+// Remains active during victory and docking.
+// ====================================================
 
+if (
+    sequence_active &&
+    !sequence_complete &&
+    instance_exists(platform) &&
+    !scr_game_frozen()
+)
+{
+    var fall_player = instance_find(oPlayer, 0);
+
+    if (instance_exists(fall_player))
+    {
+        if (fall_player.state != "dead")
+        {
+            var fall_limit_y =
+                platform.bbox_bottom + 48;
+
+            if (fall_player.bbox_top > fall_limit_y)
+            {
+                with (fall_player)
+                {
+                    scr_player_died(
+                        undefined,
+                        true
+                    );
+                }
+            }
+        }
+    }
+}
 // ====================================================
 // CAMERA OVERRIDE
 // ====================================================
@@ -23,10 +60,18 @@ if (!instance_exists(platform))
 // Restore normal dimensions during docking.
 // ====================================================
 
+var victory_camera_hold =
+    elevator_state == 10 &&
+    victory_elapsed_frames <
+    round(victory_camera_delay_seconds * room_speed);
+
 var zoom_should_expand =
     boss_active &&
-    elevator_state < 10 &&
-    !sequence_complete;
+    !sequence_complete &&
+    (
+        elevator_state < 10 ||
+        victory_camera_hold
+    );
 
 
 // ----------------------------------------------------

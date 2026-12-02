@@ -1212,8 +1212,8 @@ eye_offset_x = 70;
 eye_offset_y = 60;
 
 // Hitbox dimensions (half width and half height).
-eye_half_w = 10;
-eye_half_h = 10;
+eye_half_w = 15;
+eye_half_h = 25;
 
 // JumpBot knockback.
 eye_bounce_vsp = -4.5;
@@ -1441,15 +1441,11 @@ release_barrage_piece = function()
     var p = controller.platform;
     var lo = p.bbox_left + p.surface_inset_left + barrage_edge_margin;
     var hi = p.bbox_right - p.surface_inset_right - barrage_edge_margin;
-    var b0 = controller.find_demolition_ball(0);
-    var b1 = controller.find_demolition_ball(1);
-    if (instance_exists(b0) && instance_exists(b1))
-    {
-        var left_ball = b0.x < b1.x ? b0 : b1;
-        var right_ball = b0.x < b1.x ? b1 : b0;
-        lo = max(lo, left_ball.x + left_ball.ball_width + barrage_edge_margin);
-        hi = min(hi, right_ball.x - barrage_edge_margin);
-    }
+    // Preserve the original barrage boundaries,
+	// regardless of the inward demolition ball yanks.
+
+	lo += controller.phase2_edge_barrier_inset;
+	hi -= controller.phase2_edge_barrier_inset;
     if (hi < lo) { barrage_released = barrage_count; return; }
     // All pieces leave the mouth on the same frame and share flight time.
     for (var i = 0; i < barrage_count; i++)

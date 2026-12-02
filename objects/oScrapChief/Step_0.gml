@@ -572,7 +572,7 @@ switch (chief_state)
     case 13:
 
         advance_chief_animation(
-            1.0,
+            instance_exists(controller) ? controller.final_animation_speed : 1.0,
             true
         );
 

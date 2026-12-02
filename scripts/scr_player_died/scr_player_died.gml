@@ -32,20 +32,26 @@ function scr_player_died(
 
 
     // ====================================================
-    // RESPAWN INVULNERABILITY
-    //
-    // Every hazard ultimately calls this script, so this
-    // single check protects the player from ALL deaths
-    // during the post-respawn safety window.
-    // ====================================================
+	// RESPAWN INVULNERABILITY
+	//
+	// Protect against hazards, but not bottomless pits.
+	// ====================================================
 
-    if (
-        variable_instance_exists(id, "invincible") &&
-        invincible
-    )
-    {
-        return;
-    }
+	var _is_fall_death = false;
+
+	if (!is_undefined(_fall_death))
+	{
+		_is_fall_death = bool(_fall_death);
+	}
+
+	if (
+		variable_instance_exists(id, "invincible") &&
+		invincible &&
+		!_is_fall_death
+	)
+	{
+		return;
+	}
 
 
     // ====================================================
