@@ -111,8 +111,8 @@ if (
         make_color_rgb(193, 239, 255);
 
     var name_col =
-        make_color_rgb(225, 235, 240);
-
+		make_color_rgb(208, 241, 250);
+		
     var shadow_col =
         make_color_rgb(5, 8, 12);
 
@@ -146,7 +146,7 @@ if (
         draw_text(
             name_x + 2,
             name_y + 2,
-            "SCRAP CHIEF"
+            "SCRAP CHIEF MK 2"
         );
 
 
@@ -168,7 +168,7 @@ if (
                 draw_text(
                     name_x + ox,
                     name_y + oy,
-                    "SCRAP CHIEF"
+                    "SCRAP CHIEF MK 2"
                 );
             }
         }
@@ -183,7 +183,7 @@ if (
         draw_text(
             name_x,
             name_y,
-            "SCRAP CHIEF"
+            "SCRAP CHIEF MK 2"
         );
     }
 
@@ -431,6 +431,7 @@ if (
     );
 }
 
+*/
 
 // ====================================================
 // RESTORE DRAW STATE

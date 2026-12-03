@@ -206,40 +206,48 @@ switch (chief_state)
         break;
 
 
-    // ================================================
-    // 3 — ROAR LOOP
-    // ================================================
+        // ================================================
+		// 3 — ROAR LOOP
+		// ================================================
 
-    case 3:
+		case 3:
 
-        advance_chief_animation(
-            roar_animation_speed,
-            true
-        );
+			// Sustained screen shake throughout the roar.
+			global.shake_mag = roar_shake_strength;
 
-        var _fx_advance = get_animation_advance(
-            roar_fx_sprite,
-            roar_fx_animation_speed
-        );
+			global.shake_time = max(
+				global.shake_time,
+				roar_shake_frames
+			);
 
-        var _fx_count = max(
-            1,
-            sprite_get_number(roar_fx_sprite)
-        );
+			advance_chief_animation(
+				roar_animation_speed,
+				true
+			);
 
-        roar_fx_frame += _fx_advance;
+			var _fx_advance = get_animation_advance(
+				roar_fx_sprite,
+				roar_fx_animation_speed
+			);
 
-        roar_fx_frame =
-            roar_fx_frame mod _fx_count;
+			var _fx_count = max(
+				1,
+				sprite_get_number(roar_fx_sprite)
+			);
 
-        intro_roar_timer--;
+			roar_fx_frame += _fx_advance;
 
-        if (intro_roar_timer <= 0)
-        {
-            begin_roar_end();
-        }
+			roar_fx_frame =
+				roar_fx_frame mod _fx_count;
 
-        break;
+			intro_roar_timer--;
+
+			if (intro_roar_timer <= 0)
+			{
+				begin_roar_end();
+			}
+
+			break;
 
 
     // ================================================

@@ -62,6 +62,89 @@ x += hsp;
 y += fall_speed;
 image_angle += spin_speed;
 
+
+// ====================================================
+// AIR TRAIL — RECORD MOVEMENT HISTORY
+// ====================================================
+
+if (air_trail_enabled)
+{
+    var _trail_speed = point_distance(
+        0,
+        0,
+        hsp,
+        fall_speed
+    );
+
+    // --------------------------------------------
+    // Calculate visual sprite centre.
+    //
+    // Account for sprite origin, scale and rotation.
+    // --------------------------------------------
+
+    var _offset_x =
+        (
+            sprite_get_width(sprite_index) * 0.5 -
+            sprite_get_xoffset(sprite_index)
+        ) * image_xscale;
+
+    var _offset_y =
+        (
+            sprite_get_height(sprite_index) * 0.5 -
+            sprite_get_yoffset(sprite_index)
+        ) * image_yscale;
+
+    var _cos = dcos(image_angle);
+    var _sin = dsin(image_angle);
+
+    var _centre_x =
+        x + _offset_x * _cos + _offset_y * _sin;
+
+    var _centre_y =
+        y - _offset_x * _sin + _offset_y * _cos;
+
+
+    // --------------------------------------------
+    // Record current position
+    // --------------------------------------------
+
+    array_insert(
+        air_trail_points,
+        0,
+        {
+            world_x: _centre_x,
+            world_y: _centre_y,
+
+            hsp: hsp,
+            vsp: fall_speed,
+
+            speed: _trail_speed
+        }
+    );
+
+
+    // --------------------------------------------
+    // Limit trail history
+    // --------------------------------------------
+
+    while (
+        array_length(air_trail_points) >
+        max(3, air_trail_max_points)
+    )
+    {
+        array_delete(
+            air_trail_points,
+            array_length(air_trail_points) - 1,
+            1
+        );
+    }
+}
+else
+{
+    air_trail_points = [];
+}
+
+
 // ----------------------------------------------------
 // Lifetime despawn
 // ----------------------------------------------------

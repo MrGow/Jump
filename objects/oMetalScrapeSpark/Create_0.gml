@@ -98,3 +98,13 @@ spark_contact_offset_y = 0;
 // ====================================================
 
 spark_first_step = true;
+
+// ====================================================
+// IMPACT SPARK — CONFIGURATION AND STATE
+// ====================================================
+
+impact_spark = false;
+
+spark_impact_platform = noone;
+
+spark_floor_bounces = 0;

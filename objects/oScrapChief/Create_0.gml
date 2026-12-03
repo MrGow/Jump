@@ -51,6 +51,9 @@ if (!variable_instance_exists(id, "debug_draw"))
 // ====================================================
 // INTRO ROAR CONFIGURATION
 // ====================================================
+// Roar screen shake.
+roar_shake_strength = 3;
+roar_shake_frames = 2;
 
 if (!variable_instance_exists(id, "intro_roar_delay"))
 {
@@ -1119,6 +1122,7 @@ overheat_impact = function()
         chain.payload_gravity = overheat_original_gravity;
     }
     set_chief_animation(spriteScrapChiefOverheatGroundHit);
+    spawn_overheat_sparks();
     if (instance_exists(controller))
     {
         if (instance_exists(controller.platform))
@@ -1340,6 +1344,8 @@ on_eye_hit = function(_player)
     );
 
 
+    spawn_eye_hit_sparks(_player);
+
     // --------------------------------------------
     // Successful overheat recovery
     // --------------------------------------------
@@ -1523,4 +1529,122 @@ begin_chief_death = function()
     controller.formation_active = false;
     controller.set_state(10);
     with (oScrapChiefSpitProjectile) instance_destroy();
+};
+
+
+// ====================================================
+// OVERHEAT IMPACT SPARKS
+// ====================================================
+
+overheat_sparks_enabled = true;
+overheat_sparks_count = 44;
+overheat_sparks_speed_min = 2;
+overheat_sparks_speed_max = 8;
+overheat_sparks_up_min = 3;
+overheat_sparks_up_max = 7.5;
+overheat_sparks_gravity = 0.32;
+
+spawn_overheat_sparks = function()
+{
+    if (!overheat_sparks_enabled) return;
+    if (!instance_exists(controller)) return;
+    if (!instance_exists(controller.platform)) return;
+
+    var p = controller.platform;
+    var lo = p.bbox_left + p.surface_inset_left;
+    var hi = p.bbox_right - p.surface_inset_right;
+    var contact_l = max(lo, x + chief_width * 0.12);
+    var contact_r = min(hi, x + chief_width * 0.88);
+    if (contact_l > contact_r) return;
+
+    var centre = (contact_l + contact_r) * 0.5;
+    for (var i = 0; i < overheat_sparks_count; i++)
+    {
+        var side = (i mod 2 == 0) ? -1 : 1;
+        var edge = side < 0 ? contact_l : contact_r;
+        var sx = lerp(centre, edge, random_range(0.15, 1));
+        var sp = instance_create_depth(sx, p.surface_y - 3, depth - 1, oMetalScrapeSpark);
+        sp.heavy_scrape = true;
+        sp.impact_spark = true;
+        sp.spark_impact_platform = p;
+        sp.spark_floor_bounces = irandom_range(1, 2);
+        sp.spark_first_step = false;
+        sp.spark_vx = p.dx + side * random_range(overheat_sparks_speed_min, overheat_sparks_speed_max);
+        if (i mod 5 == 0) sp.spark_vx = p.dx + side * random_range(0.4, 1.5);
+        sp.spark_vy = -random_range(overheat_sparks_up_min, overheat_sparks_up_max);
+        sp.spark_gravity = overheat_sparks_gravity;
+        sp.spark_life = irandom_range(35, 50);
+        sp.spark_life_max = sp.spark_life;
+        sp.spark_size = irandom_range(4, 9);
+        sp.spark_colour = choose(c_white, c_white, make_colour_rgb(195, 225, 255), make_colour_rgb(150, 195, 255), make_colour_rgb(255, 245, 195));
+    }
+};
+
+
+// ====================================================
+// EYE HIT — ELECTRICAL RUPTURE
+// ====================================================
+
+eye_sparks_enabled = true;
+eye_sparks_count = 36;
+eye_sparks_speed_min = 4;
+eye_sparks_speed_max = 11;
+eye_sparks_gravity = 0.12;
+eye_sparks_flash_frames = 4;
+
+spawn_eye_hit_sparks = function(_player)
+{
+    if (!eye_sparks_enabled) return;
+
+    var ex = get_eye_x();
+    var ey = get_eye_y();
+    var p = noone;
+    if (instance_exists(controller)) p = controller.platform;
+    var drift = instance_exists(p) ? p.dx : 0;
+    var fx_depth = depth - 10;
+    if (instance_exists(_player)) fx_depth = min(fx_depth, _player.depth - 10);
+
+    // Fast radial electrical streaks, with a slower secondary group.
+    var rotation = random(360);
+    for (var i = 0; i < eye_sparks_count; i++)
+    {
+        var dir = rotation + i * 360 / max(1, eye_sparks_count) + random_range(-8, 8);
+        var slow = (i mod 4 == 0);
+        var speed_now = slow ? random_range(1.5, 4) : random_range(eye_sparks_speed_min, eye_sparks_speed_max);
+        var radius = random_range(2, 8);
+        var sp = instance_create_depth(ex + lengthdir_x(radius, dir), ey + lengthdir_y(radius, dir), fx_depth, oMetalScrapeSpark);
+        sp.heavy_scrape = true;
+        sp.impact_spark = instance_exists(p);
+        sp.spark_impact_platform = p;
+        sp.spark_floor_bounces = irandom_range(1, 2);
+        sp.spark_first_step = false;
+        sp.spark_vx = drift + lengthdir_x(speed_now, dir);
+        sp.spark_vy = lengthdir_y(speed_now, dir);
+        sp.spark_gravity = slow ? 0.24 : eye_sparks_gravity;
+        sp.spark_life = slow ? irandom_range(30, 44) : irandom_range(18, 32);
+        sp.spark_life_max = sp.spark_life;
+        sp.spark_size = slow ? irandom_range(2, 4) : irandom_range(8, 15);
+        sp.spark_secondary = !slow;
+        // Thin primary streaks do not use the heavy core; slower sparks
+        // retain the existing player ricochet behaviour.
+        sp.spark_colour = choose(c_white, make_colour_rgb(180, 245, 255), make_colour_rgb(85, 220, 255), make_colour_rgb(100, 180, 255));
+    }
+
+    // Compact white-hot flash using the existing spark renderer.
+    // Several short crossing streaks, not an additional damage effect.
+    for (var j = 0; j < 8; j++)
+    {
+        var angle_now = j * 45;
+        var flash = instance_create_depth(ex, ey, fx_depth - 1, oMetalScrapeSpark);
+        flash.heavy_scrape = true;
+        flash.spark_first_step = false;
+        flash.spark_player_collision = false;
+        flash.spark_vx = lengthdir_x(0.8, angle_now);
+        flash.spark_vy = lengthdir_y(0.8, angle_now);
+        flash.spark_gravity = 0;
+        flash.spark_life = max(1, eye_sparks_flash_frames);
+        flash.spark_life_max = flash.spark_life;
+        flash.spark_size = 9;
+        flash.spark_colour = c_white;
+    }
 };

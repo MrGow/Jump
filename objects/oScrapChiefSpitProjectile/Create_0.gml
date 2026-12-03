@@ -5,10 +5,10 @@
 // ====================================================
 
 sprite_index = choose(
-	spriteFallingScrap1,
+    spriteFallingScrap1,
     spriteFallingScrap2,
-	spriteFallingScrap3,
-	spriteFallingScrap4,
+    spriteFallingScrap3,
+    spriteFallingScrap4,
     spriteFallingScrap5
 );
 
@@ -32,11 +32,11 @@ depth = -115;
 // Does not affect the collision mask.
 // ====================================================
 
-pop_start_scale = 0.15;
-pop_peak_scale = 1.10;
+pop_start_scale = 0.10;
+pop_peak_scale = 1.25;
 
-pop_expand_frames = 6;
-pop_settle_frames = 4;
+pop_expand_frames = 12;
+pop_settle_frames = 8;
 
 pop_timer = 0;
 pop_scale = pop_start_scale;
@@ -75,6 +75,32 @@ rotation_speed = choose(-4, 4);
 
 prev_x = x;
 prev_y = y;
+
+
+air_trail_enabled = true;
+
+air_trail_colour = make_colour_rgb(255, 255, 250);
+
+air_trail_alpha = 1.0;
+
+air_trail_max_points = 20;
+
+air_trail_length = 1.15;
+
+air_trail_lane_spacing = 6;
+
+air_trail_speed_min = 0.3;
+
+air_trail_speed_full = 2.5;
+
+air_trail_apex_factor = 0.65;
+
+
+// ====================================================
+// AIR TRAIL — STATE
+// ====================================================
+
+air_trail_points = [];
 
 
 // ====================================================
@@ -194,6 +220,13 @@ initialize_aimed_spit = function(
 
     pop_timer = 0;
     pop_scale = pop_start_scale;
+
+
+    // --------------------------------------------
+    // Reset air trail
+    // --------------------------------------------
+
+    air_trail_points = [];
 
 
     // --------------------------------------------

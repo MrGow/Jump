@@ -207,7 +207,7 @@
   "isEcma":false,
   "LibraryEmitters":[],
   "MetaData":{
-    "IDEVersion":"2026.0.0.16",
+    "IDEVersion":"2026.1.1.34",
   },
   "name":"JumpBot",
   "resources":[
@@ -967,6 +967,7 @@
   "resourceType":"GMProject",
   "resourceVersion":"2.0",
   "RoomOrderNodes":[
+    {"roomId":{"name":"Scrapyard1","path":"rooms/Scrapyard1/Scrapyard1.yy",},},
     {"roomId":{"name":"ScrapChiefBossRoom","path":"rooms/ScrapChiefBossRoom/ScrapChiefBossRoom.yy",},},
     {"roomId":{"name":"TrainExterior1","path":"rooms/TrainExterior1/TrainExterior1.yy",},},
     {"roomId":{"name":"StartupRoom","path":"rooms/StartupRoom/StartupRoom.yy",},},
@@ -974,7 +975,6 @@
     {"roomId":{"name":"AdministrativeLayer2","path":"rooms/AdministrativeLayer2/AdministrativeLayer2.yy",},},
     {"roomId":{"name":"Area2ChaseSequenceVertical","path":"rooms/Area2ChaseSequenceVertical/Area2ChaseSequenceVertical.yy",},},
     {"roomId":{"name":"DarkSection1","path":"rooms/DarkSection1/DarkSection1.yy",},},
-    {"roomId":{"name":"Scrapyard1","path":"rooms/Scrapyard1/Scrapyard1.yy",},},
     {"roomId":{"name":"CableHell1","path":"rooms/CableHell1/CableHell1.yy",},},
     {"roomId":{"name":"ScrapyardElevatorSequence","path":"rooms/ScrapyardElevatorSequence/ScrapyardElevatorSequence.yy",},},
     {"roomId":{"name":"TrainInterior1","path":"rooms/TrainInterior1/TrainInterior1.yy",},},

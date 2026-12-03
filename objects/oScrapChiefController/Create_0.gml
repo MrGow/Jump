@@ -1881,7 +1881,7 @@ for (var i = 0; i < array_length(phase2_carriages); i++)
 // ====================================================
 phase3_entry_speed = 2;
 phase3_exit_speed = 2.3;
-phase3_return_speed = 2;
+phase3_return_speed = 2.8;
 phase3_return_seconds = 50;
 phase3_right_warning_time = 8;
 phase3_first_warning_time = 15;

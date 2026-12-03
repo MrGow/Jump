@@ -42,3 +42,31 @@ falling_scrap_inner_dist = 220;
 falling_scrap_outer_dist = 640;
 
 falling_scrap_sound_played = false;
+
+
+// ====================================================
+// AIR TRAIL — CONFIGURATION
+// ====================================================
+
+air_trail_enabled = true;
+
+air_trail_colour = make_colour_rgb(255, 255, 250);
+
+air_trail_alpha = 1.0;
+
+air_trail_max_points = 20;
+
+air_trail_length = 1.15;
+
+air_trail_lane_spacing = 6;
+
+air_trail_speed_min = 0.3;
+
+air_trail_speed_full = 2.5;
+
+
+// ====================================================
+// AIR TRAIL — STATE
+// ====================================================
+
+air_trail_points = [];

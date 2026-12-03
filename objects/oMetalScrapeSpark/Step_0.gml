@@ -448,11 +448,53 @@ if (
 
 
 // ====================================================
+// IMPACT SPARK — ELEVATOR FLOOR BOUNCES
+// ====================================================
+
+if (impact_spark && instance_exists(spark_impact_platform))
+{
+    var _floor = spark_impact_platform;
+    var _floor_y = _floor.surface_y - 1;
+    var _floor_l = _floor.bbox_left + _floor.surface_inset_left;
+    var _floor_r = _floor.bbox_right - _floor.surface_inset_right;
+
+    if (spark_vy > 0 && _previous_y <= _floor_y && y >= _floor_y)
+    {
+        var _cross = clamp((_floor_y - _previous_y) / max(0.001, y - _previous_y), 0, 1);
+        var _cross_x = lerp(_previous_x, x, _cross);
+
+        if (_cross_x >= _floor_l && _cross_x <= _floor_r)
+        {
+            if (spark_floor_bounces <= 0 || spark_vy < 0.8)
+            {
+                instance_destroy();
+                exit;
+            }
+
+            x = _cross_x;
+            y = _floor_y - 1;
+            spark_vy = -spark_vy * 0.42;
+            spark_vx = _floor.dx + (spark_vx - _floor.dx) * 0.75;
+            spark_floor_bounces--;
+        }
+    }
+}
+
+
+// ====================================================
 // DECELERATION AND GRAVITY
 // ====================================================
 
 // Gentle horizontal deceleration.
-spark_vx *= 0.94;
+if (impact_spark && instance_exists(spark_impact_platform))
+{
+    var _floor_dx = spark_impact_platform.dx;
+    spark_vx = _floor_dx + (spark_vx - _floor_dx) * 0.985;
+}
+else
+{
+    spark_vx *= 0.94;
+}
 
 // Very slight gravity.
 spark_vy += spark_gravity;
