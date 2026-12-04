@@ -237,11 +237,13 @@ if (elevator_state == 6 && phase2_retry)
     phase2_retry_frame++;
 
     update_phase2(
-        18 + phase2_retry_frame / room_speed,
+        phase2_retry_frame / room_speed,
         chief
     );
 
-    if (phase2_retry_frame >= 22 * room_speed)
+    if (phase2_retry_frame >= 18 * room_speed &&
+        phase2_balls_ready() && abs(formation_offset_x) <= 0.1 &&
+        abs(formation_speed) <= 0.1 && phase2_spread <= 0.1)
     {
         phase2_retry = false;
     }
@@ -420,6 +422,10 @@ if (elevator_state == 6)
 
                 phase2_cycle = 0;
                 phase2_barrage_index = 0;
+                phase2_first_started = false;
+                phase2_first_start_x = 0;
+                phase2_second_started = false;
+                phase2_second_start_x = 0;
             }
         }
 

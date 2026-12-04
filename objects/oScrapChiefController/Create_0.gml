@@ -52,7 +52,7 @@ phase3_seconds = 55;
 phase3_original_travel_seconds = 40;
 overheat3_seconds = 8;
 
-gnash_seconds = 21;
+gnash_seconds = 38;
 dock_seconds = 12;
 
 // Victory presentation (independent of travel duration).
@@ -1644,9 +1644,9 @@ update_phase2 = function(_t, _chief)
                 wb.carriage.set_release_warning(true);
         }
     }
-    // Retry uses the second sweep only, on a stationary elevator.
+    // Retry repeats the first sweep only, on a stationary elevator.
     // Second half: fixed edge barriers and spaced scrap barrages.
-    if (_t >= 18)
+    if (_t >= 18 && !phase2_retry)
     {
         formation_target_x = 0;
         var edge_hold = _t < 35;
@@ -1680,6 +1680,7 @@ update_phase2 = function(_t, _chief)
                 var max_close = max(0, (initial_gap - phase2_barrier_min_gap) * 0.5);
                 close_amount = min(stages * phase2_barrier_yank_distance, max_close);
             }
+			
 
 // ====================================================
 // POSITION CARRIAGES
@@ -1777,7 +1778,7 @@ for (var i = 0; i < array_length(phase2_carriages); i++)
         }
         return;
     }
-    var t = _t;
+    var t = phase2_retry ? min(_t, 17.99) : _t;
     var targeting = (t < 3 || (t >= 18 && t < 21));
     var dragging = (t >= 3 && t < 15) || (t >= 21 && t < 35);
     var spread = targeting || dragging;
@@ -1973,6 +1974,16 @@ phase3_begin = function(_chief)
         right_ball = swap;
     }
     var template = left_ball.carriage;
+
+	// Match the original demolition ball's drawing
+	// order to the additional Phase 3 assemblies.
+
+	left_ball.depth = template.depth - 10;
+
+	if (instance_exists(template.chain))
+	{
+		template.chain.depth = template.depth - 5;
+	}
     var centre = (platform.bbox_left + platform.bbox_right) * 0.5;
     var edge_l = platform.bbox_left - phase3_edge_extra;
     var edge_r = platform.bbox_right + phase3_edge_extra;
@@ -2228,8 +2239,8 @@ phase3_return_ready = function()
 
 update_phase3 = function(_t, _chief)
 {
-    // Stationary retry uses just the first mass slam.
-    var leaving = phase3_retry ? (_t >= 15 && phase3_wave >= 2) : (_t >= phase3_return_seconds && phase3_wave == 6);
+    // Stationary retry uses the first three slam patterns.
+    var leaving = phase3_retry ? (phase3_wave == 4) : (_t >= phase3_return_seconds && phase3_wave == 6);
     if (leaving && !phase3_returning && !phase3_lanes_ready()) leaving = false;
     phase3_move_formation(leaving || phase3_returning ? phase3_return_seconds : min(_t, phase3_return_seconds - 0.01), _chief);
     if (!phase3_started) return;
@@ -2240,8 +2251,8 @@ update_phase3 = function(_t, _chief)
         return;
     }
     if (!phase3_lanes_ready()) return;
-    // New opening pattern; stationary retry skips it.
-    if (phase3_wave == 0 && !phase3_retry && _t >= phase3_right_warning_time)
+    // Opening pattern is shared by the main phase and retry.
+    if (phase3_wave == 0 && _t >= phase3_right_warning_time)
     {
         phase3_show_pattern(0);
         phase3_warning_until = _t + 3;
@@ -2251,8 +2262,7 @@ update_phase3 = function(_t, _chief)
     {
         if (phase3_drop_pattern(0)) phase3_wave = 9;
     }
-    else if ((phase3_retry && phase3_wave == 0 && _t >= 8) ||
-             (!phase3_retry && phase3_wave == 9 && _t >= phase3_first_warning_time))
+    else if (phase3_wave == 9 && _t >= phase3_first_warning_time)
     {
         phase3_safe = phase3_pick_safe();
         if (phase3_safe < 0) return;
@@ -2264,7 +2274,7 @@ update_phase3 = function(_t, _chief)
     {
         if (phase3_drop()) phase3_wave = 2;
     }
-    else if (phase3_wave == 2 && !phase3_retry && _t >= phase3_second_warning_time)
+    else if (phase3_wave == 2 && _t >= phase3_second_warning_time)
     {
         phase3_safe = phase3_pick_safe();
         if (phase3_safe < 0) return;
@@ -2276,7 +2286,7 @@ update_phase3 = function(_t, _chief)
     {
         if (phase3_drop()) phase3_wave = 4;
     }
-    else if (phase3_wave == 4 && _t >= phase3_alternate_warning_time)
+    else if (phase3_wave == 4 && !phase3_retry && _t >= phase3_alternate_warning_time)
     {
         phase3_show_pattern(1);
         phase3_warning_until = _t + 3;
@@ -2365,10 +2375,10 @@ final_home_offset = 0;
 final_depart_speed = 6;
 final_track_speed = 2.4;
 final_anticipation = 2;
-final_swing_seconds = 5;
+final_swing_seconds = 10;
 final_dive_warning = 0.65;
 final_pursuit_seconds = 4;
-final_second_swing_seconds = 5;
+final_second_swing_seconds = 9;
 final_swing_accel = 0.32;
 final_swing_speed = 5.5;
 final_swing_reach = 105;
@@ -2396,6 +2406,27 @@ final_target_x = 0;
 final_animation_speed = 1;
 final_finish_grace_seconds = 5;
 final_finish_wait = 0;
+// Final rampage tuning (seconds and pixels).
+final_rest_seconds = 3;
+final_big_hops = 6;
+final_jump_route = [1, 0, -1, -0.5, 0.5, 0];
+final_jump_start = 0;
+final_jump_frame = 0;
+final_jump_frames = 1;
+final_jump_height = 135;
+final_depart_sides = [];
+final_big_height = 135;
+final_big_pause = 0.55;
+final_big_gravity = 0.48;
+final_hops_done = 0;
+final_hop_target = 0;
+final_stage_frame = 0;
+final_enter = function(_stage, _seconds)
+{
+    final_stage = _stage;
+    final_stage_frame = 0;
+    final_timer = round(_seconds * room_speed);
+};
 
 update_final = function(_chief)
 {
@@ -2408,10 +2439,12 @@ update_final = function(_chief)
     {
         final_cars = [];
         final_offsets = [];
+        final_depart_sides = [];
         with (oScrapChiefRailCarriage)
         {
             array_push(other.final_cars, id);
             array_push(other.final_offsets, elevator_offset_x);
+            array_push(other.final_depart_sides, sign(attachment_x - centre));
         }
         final_started = true;
         final_overheat = false;
@@ -2424,43 +2457,45 @@ update_final = function(_chief)
         final_animation_speed = 0.8;
         final_finish_wait = 0;
         final_motion_frame = 0;
-        final_timer = round(final_anticipation * room_speed);
+        final_enter(2, final_dive_warning);
+        car.set_release_warning(true);
+        _chief.grounded = false;
+        final_hops_done = 0;
+        final_vx = 0.65;
         final_home_length = ch.target_length;
         final_home_offset = car.elevator_offset_x;
         formation_offset_x = 0;
         formation_target_x = 0;
         formation_speed = 0;
+        formation_active = false;
         with (oScrapChiefDemolitionBall)
         {
-            if (ball_id == 0 || ball_id == 1)
-            {
-                var old_chain = chain;
-                chain = noone;
-                if (instance_exists(old_chain)) { with (old_chain) instance_destroy(); }
-                chain = noone;
-                carriage = noone;
-                chain_attached = false;
-                final_falling = true;
-                final_hidden = false;
-                velocity_y = 0;
-                velocity_x = 0;
-                visible = true;
-                active = true;
-                dangerous = other.final_ball_lethal;
-            }
+            dangerous = false;
         }
         _chief.chief_state = 13;
         _chief.set_chief_animation(spriteScrapChiefFinalPhaseLoop);
     }
-    with (oScrapChiefRailCarriage)
+    // Move complete assemblies outward. Hide only after all parts clear view.
+    // Keep original instances for the existing checkpoint reset.
+    var view_l = camera_get_view_x(view_camera[0]);
+    var view_r = view_l + camera_get_view_width(view_camera[0]);
+    for (var i = 0; i < array_length(final_cars); i++)
     {
-        if (payload_type == 0)
+        var rail = final_cars[i];
+        if (!instance_exists(rail) || rail.payload_type != 0 || !rail.visible) continue;
+        var side = final_depart_sides[i];
+        if (side == 0) side = rail.carriage_id == 0 ? -1 : 1;
+        rail.elevator_offset_x += side * final_depart_speed;
+        rail.set_release_warning(false);
+        var clear = side < 0 ? rail.attachment_x < view_l - 400 : rail.attachment_x > view_r + 400;
+        if (clear)
         {
-            var side = carriage_id == 0 ? -1 : 1;
-            var edge = side < 0 ? camera_get_view_x(view_camera[0]) - sprite_width - 128 : camera_get_view_x(view_camera[0]) + camera_get_view_width(view_camera[0]) + sprite_width + 128;
-            var dest = edge - centre;
-            elevator_offset_x += clamp(dest - elevator_offset_x, -other.final_depart_speed, other.final_depart_speed);
-            set_release_warning(false);
+            rail.visible = false;
+            if (instance_exists(rail.chain))
+            {
+                var ball = rail.chain.payload;
+                if (instance_exists(ball)) { ball.visible = false; ball.active = false; ball.dangerous = false; }
+            }
         }
     }
     if (final_overheat)
@@ -2468,82 +2503,94 @@ update_final = function(_chief)
         if (_chief.overheat_complete && !_chief.overheat_active)
         {
             if (_chief.overheat_hit_success) set_state(10);
-            else if (_chief.begin_overheat()) final_overheat = true;
+            else
+            {
+                // Replay the same final choreography, keeping the original
+                // carriage offsets for checkpoint reset and balls offscreen.
+                final_overheat = false;
+                final_dir = -1;
+                final_vx = 0.65;
+                final_vy = 0;
+                final_pause = 0;
+                final_pull_speed = 0;
+                final_retracted = false;
+                final_target_x = centre;
+                final_animation_speed = 0.8;
+                final_finish_wait = 0;
+                final_motion_frame = 0;
+                final_hops_done = 0;
+                final_jump_frame = 0;
+                final_enter(2, final_dive_warning);
+                car.set_release_warning(true);
+                _chief.grounded = false;
+                _chief.chief_state = 13;
+                _chief.set_chief_animation(spriteScrapChiefFinalPhaseLoop);
+            }
         }
         return;
     }
     var player = instance_find(oPlayer, 0);
     var px = centre;
     if (instance_exists(player)) px = (player.bbox_left + player.bbox_right) * 0.5;
-    var side = sign(px - _chief.chain_attach_x);
+    final_stage_frame++;
     final_timer = max(0, final_timer - 1);
-    // Watchdog: never wait indefinitely for ground contact or retraction.
-    if (state_timer <= 0)
-    {
-        final_finish_wait++;
-        if (final_finish_wait >= round(final_finish_grace_seconds * room_speed) && final_stage != 5)
-        {
-            final_stage = 5;
-            final_retracted = false;
-            final_pull_speed = 0;
-        }
-    }
+    var t = final_stage_frame / room_speed;
     switch (final_stage)
     {
-        case 0: // Initial struggle
-            if (final_timer <= 0) { final_stage = 1; final_timer = round(final_swing_seconds * room_speed); }
-            break;
-        case 1: // First swinging pursuit
-        case 6: // Faster second swinging pursuit
-            final_animation_speed = final_stage == 6 ? 1.8 : 1.25;
-            if (abs(px - _chief.chain_attach_x) > 18) final_dir = side;
-            final_target_x = px;
-            car.elevator_offset_x += clamp(clamp(px-centre,-90,90)-car.elevator_offset_x,-final_track_speed,final_track_speed);
-            if (final_timer <= 0)
+        case 2: // Warning, then central drop.
+            final_animation_speed = 0.6;
+            if (final_timer <= 0 && _chief.grounded)
             {
-                if (final_stage == 6) { final_stage = 5; final_retracted = false; final_pull_speed = 0; }
-                else { final_stage = 7; final_timer = round(final_dive_warning * room_speed); car.set_release_warning(true); }
+                final_dir = px < centre ? -1 : 1;
+                final_hops_done = 0;
+                final_pause = round(0.35*room_speed);
+                final_enter(3, 4);
             }
             break;
-        case 7: // Lock the dive target; give JumpBot time to react
-            final_animation_speed = 1.6;
-            if (final_timer <= 0) { final_stage = 2; final_vy = max(2,final_vy); }
-            break;
-        case 2:
-            if (_chief.grounded) { final_stage = 3; final_timer = round(final_pursuit_seconds * room_speed); final_pause = round(final_hop_pause * room_speed); }
-            break;
-        case 3:
-            final_animation_speed = 1.65;
-            if (final_timer <= 0 && _chief.grounded) { final_stage = 4; final_pull_speed = 0; final_retracted = false; car.set_release_warning(false); }
-            break;
-        case 4:
-            final_animation_speed = 1.9;
-            if (final_retracted) { final_stage = 6; final_timer = round(final_second_swing_seconds * room_speed); final_vx = final_dir * 2; }
-            break;
-        case 5:
-            final_animation_speed = 0.55;
-            car.set_release_warning(false);
-            car.elevator_offset_x += clamp(final_home_offset-car.elevator_offset_x,-final_track_speed,final_track_speed);
-            if (state_timer <= 0 && ((final_retracted && abs(car.attachment_x-(centre+final_home_offset)) <= 2) || final_finish_wait >= round((final_finish_grace_seconds + 3) * room_speed)))
+        case 3: // Part 3: committed short hops.
+            if (final_hops_done >= 3 || (final_timer <= 0 && _chief.grounded))
             {
-                // Synchronise the endpoint before returning to normal Verlet physics.
-                ch.chain_length = final_home_length;
+                final_pull_speed = 0;
+                final_retracted = false;
+                car.set_release_warning(false);
+                final_enter(4, 0);
+            }
+            break;
+        case 4: // Leash pulls him back.
+            if (final_retracted)
+            {
+                final_vy = 0;
+                car.set_release_warning(true);
+                final_enter(8, 0.35);
+            }
+            break;
+        case 8:
+            if (final_timer <= 0 && _chief.grounded)
+            {
+                final_hops_done = 0;
+                final_pause = round(final_big_pause*room_speed);
+                final_jump_frame = 0;
+                final_enter(9, 0);
+            }
+            break;
+        case 9: // Part 5: large cross-arena pounces.
+            if (final_hops_done >= final_big_hops && _chief.grounded)
+                final_enter(10, 1.0);
+            break;
+        case 10: // Grounded failure; use existing impact/vulnerability.
+            final_animation_speed = max(0, 0.6*(1-t));
+            if (final_timer <= 0)
+            {
                 ch.target_length = final_home_length;
-                for (var j = 0; j <= ch.segment_count; j++)
-                {
-                    ch.point_x[j] = car.attachment_x;
-                    ch.point_y[j] = car.attachment_y + final_home_length * j / max(1, ch.segment_count);
-                    ch.previous_x[j] = ch.point_x[j];
-                    ch.previous_y[j] = ch.point_y[j];
-                }
-                _chief.x = car.attachment_x - _chief.ball_attach_offset_x;
-                _chief.y = car.attachment_y + final_home_length - _chief.ball_attach_offset_y;
-                _chief.update_attachment();
                 _chief.chief_state = 5;
-                _chief.grounded = false;
-                _chief.set_chief_animation(spriteScrapChiefIdle);
-                if (_chief.begin_overheat()) final_overheat = true;
-                else { _chief.chief_state = 13; _chief.set_chief_animation(spriteScrapChiefFinalPhaseLoop); }
+                if (_chief.begin_overheat())
+                {
+                    ch.target_length = ch.chain_length;
+                    _chief.chief_state = 8;
+                    _chief.overheat_impact();
+                    final_overheat = true;
+                }
+                else _chief.chief_state = 13;
             }
             break;
     }

@@ -512,6 +512,12 @@ switch (chief_state)
             break;
         }
 
+        // First eye hit is a discovery/tutorial window: no timeout.
+        if (instance_exists(controller) && controller.elevator_state == 4)
+        {
+            break;
+        }
+
         if (overheat_timer > 0)
         {
             overheat_timer--;

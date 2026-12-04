@@ -81,127 +81,198 @@ if (scr_game_frozen())
 }
 
 
-// FINAL PHASE — continuous endpoint momentum and restrained pursuit.
+// FINAL PHASE — five-part restrained rampage.
 if (payload.object_index == oScrapChief && payload.chief_state == 13)
 {
     var ctrl = carriage.controller;
     if (!instance_exists(ctrl) || !instance_exists(ctrl.platform)) exit;
-    var ax = carriage.attachment_x;
-    var ay = carriage.attachment_y;
-    var fy = ctrl.platform.surface_y - payload.overheat_ground_offset_y + payload.ball_attach_offset_y;
-    var ex = point_x[segment_count];
-    var ey = point_y[segment_count];
-    var old_ex = ex;
-    var old_ey = ey;
+    var p = ctrl.platform;
+    var ax = carriage.attachment_x, ay = carriage.attachment_y;
+    var fy = p.surface_y - payload.overheat_ground_offset_y + payload.ball_attach_offset_y;
+    var ex = point_x[segment_count], ey = point_y[segment_count];
+    var ox = ex, oy = ey;
     var old_ground = payload.grounded;
     var stage = ctrl.final_stage;
-    ctrl.final_motion_frame++;
+    var t = ctrl.final_stage_frame / room_speed;
+    var home = ctrl.final_home_length;
+    var shift = abs(payload.spit_mouth_offset_x-payload.ball_attach_offset_x);
+    var margin = ctrl.final_refuge + ctrl.final_mouth_half_w + shift;
+    var centre = (p.bbox_left+p.bbox_right)*0.5;
+    var reach = max(0,min(ctrl.final_extra_reach,(p.bbox_right-p.bbox_left)*0.5-margin));
+    var lo = centre-reach, hi = centre+reach;
     var player = instance_find(oPlayer,0);
-    var px = ctrl.final_target_x;
-    if (instance_exists(player)) px = (player.bbox_left + player.bbox_right)*0.5;
-    var max_length = max(ctrl.final_home_length, point_distance(ax,ay,ax+ctrl.final_extra_reach,fy));
-    var swing_length = min(max_length, ctrl.final_home_length + ctrl.final_swing_reach);
-    if (stage == 0 || stage == 1 || stage == 6 || stage == 7)
+    var px = instance_exists(player) ? (player.bbox_left+player.bbox_right)*0.5 : centre;
+    ctrl.final_motion_frame++;
+    var grounded_now = false;
+    if (stage == 0 || stage == 1)
     {
-        var wanted = stage == 0 ? ctrl.final_home_length + 8 : swing_length;
-        chain_length += clamp(wanted-chain_length,-2,2);
-        var drive = stage == 7 ? -ctrl.final_dir*0.18 : clamp((ctrl.final_target_x-ex)*0.012,-ctrl.final_swing_accel,ctrl.final_swing_accel);
-        if (stage == 0) drive = sin(ctrl.final_motion_frame*0.16)*0.24;
-        ctrl.final_vx = clamp((ctrl.final_vx+drive)*0.985,-ctrl.final_swing_speed,ctrl.final_swing_speed);
-        ctrl.final_vy = min(8,ctrl.final_vy+0.32);
-        ex += ctrl.final_vx;
-        ey += ctrl.final_vy;
-        // Keep overhead swings clear of the floor; only the dive reaches it.
-        ey = min(ey, max(ay+ctrl.final_home_length,fy-65));
+        // Tangential gravity and momentum pumping, not player tracking.
+        var angle_now = arctan2(ex-ax,max(0.001,ey-ay));
+        var tangent = ctrl.final_vx*cos(angle_now)-ctrl.final_vy*sin(angle_now);
+        var progress = clamp(t/ctrl.final_swing_seconds,0,1);
+        var cap = min(degtorad(lerp(20,75,progress)),arcsin(clamp(reach/max(1,home),0,1)));
+        var drive = stage == 0 ? sign(tangent)*0.10*(1-clamp(abs(angle_now)/max(0.01,cap),0,1)) : 0;
+        if (stage == 0 && abs(tangent)<0.05 && abs(angle_now)<0.02) drive=0.15;
+        tangent = (tangent - sin(angle_now)*0.35 + drive)*(stage==1 ? 0.92 : 0.998);
+        var next_angle = angle_now+tangent/max(1,home);
+        if (stage==0 && abs(next_angle)>cap && abs(next_angle)>abs(angle_now)) { next_angle=sign(next_angle)*cap; tangent=0; }
+        chain_length=home;
+        ex=ax+sin(next_angle)*home; ey=ay+cos(next_angle)*home;
+        if (stage==0 && abs(tangent)>0.15) ctrl.final_dir=sign(tangent);
+        ctrl.final_animation_speed=stage==1 ? 0.4 : lerp(0.8,2.0,clamp(abs(next_angle)/max(0.01,cap),0,1));
     }
-    else if (stage == 2)
+    else if (stage==2 || stage==8)
     {
-        var shift = (payload.spit_mouth_offset_x-payload.ball_attach_offset_x)*(ctrl.final_dir>0?-1:1);
-        ctrl.final_vx = clamp((ctrl.final_target_x-shift-ex)*0.12,-6,6);
-        ctrl.final_vy = min(ctrl.final_drop_speed,ctrl.final_vy+ctrl.final_drop_gravity);
-        ex += ctrl.final_vx;
-        ey = min(fy,ey+ctrl.final_vy);
-        chain_length = min(max_length,max(chain_length,point_distance(ax,ay,ex,ey)+6));
+        ex=lerp(ex,centre,0.18);
+        if (abs(ex-centre)<0.5) ex=centre;
+        if (ctrl.final_timer<=0)
+        {
+            ctrl.final_vy=min(12,ctrl.final_vy+0.85);
+            ey=min(fy,ey+ctrl.final_vy);
+            grounded_now=ey>=fy-0.01;
+            if (grounded_now) ex=centre;
+        }
+        chain_length=max(chain_length,point_distance(ax,ay,ex,ey)+2);
     }
-    else if (stage == 3)
+    else if (stage==3 || stage==9)
     {
+        var big=stage==9;
+        var grav=big ? ctrl.final_big_gravity : ctrl.final_hop_gravity;
+        if (big)
+        {
+            // Fixed landing markers, independent of player position.
+            var edge_reach = max(0, min(centre-p.bbox_left, p.bbox_right-centre) - max(payload.ball_attach_offset_x, payload.chief_width-payload.ball_attach_offset_x) - 8);
+            if (old_ground)
+            {
+                ctrl.final_pause--;
+                if (ctrl.final_pause <= 0 && ctrl.final_hops_done < ctrl.final_big_hops)
+                {
+                    ctrl.final_jump_start = ex;
+                    ctrl.final_hop_target = centre + edge_reach * ctrl.final_jump_route[ctrl.final_hops_done];
+                    ctrl.final_dir = sign(ctrl.final_hop_target-ex);
+                    if (ctrl.final_dir == 0) ctrl.final_dir = 1;
+                    ctrl.final_jump_height = min(ctrl.final_big_height, max(12, fy-ay-12));
+                    ctrl.final_jump_frames = max(2, round(2*sqrt(2*ctrl.final_jump_height/grav)));
+                    ctrl.final_jump_frame = 0;
+                    grounded_now = false;
+                }
+                else grounded_now = true;
+            }
+            if (!grounded_now)
+            {
+                ctrl.final_jump_frame++;
+                var u = clamp(ctrl.final_jump_frame / ctrl.final_jump_frames, 0, 1);
+                ex = lerp(ctrl.final_jump_start, ctrl.final_hop_target, u);
+                ey = fy - 4*ctrl.final_jump_height*u*(1-u);
+                grounded_now = u >= 1;
+                if (grounded_now)
+                {
+                    ctrl.final_hops_done++;
+                    ctrl.final_pause = round(ctrl.final_big_pause*room_speed);
+                }
+            }
+            chain_length = max(chain_length, point_distance(ax,ay,ex,fy)+2);
+            ctrl.final_animation_speed = grounded_now ? 0.85 : 2.1;
+        }
+        else
+        {
         if (old_ground)
         {
-            ctrl.final_vx = 0; ctrl.final_vy = 0;
-            if (ctrl.final_pause > 0) ctrl.final_pause--;
-            // Aim once per hop, not continuously in midair.
-            if (ctrl.final_pause == round(ctrl.final_hop_pause*room_speed)-1 && abs(px-ex)>12) ctrl.final_dir = sign(px-ex);
-            if (ctrl.final_pause <= 0 && ctrl.final_timer > 0)
+            ctrl.final_vx=0; ctrl.final_vy=0;
+            ctrl.final_pause--;
+            if (ctrl.final_pause<=0)
             {
-                ctrl.final_vx = ctrl.final_dir*ctrl.final_hop_speed;
-                ctrl.final_vy = -ctrl.final_hop_up;
+                if (big) ctrl.final_dir=px<ex ? -1 : 1;
+                var up=big ? sqrt(2*grav*min(ctrl.final_big_height,max(12,fy-ay-12))) : 6.5+ctrl.final_hops_done;
+                var dest=big ? (ctrl.final_dir<0 ? centre-max(reach, (p.bbox_right-p.bbox_left)*0.30) : centre+max(reach,(p.bbox_right-p.bbox_left)*0.30)) : clamp(ex+ctrl.final_dir*(35+ctrl.final_hops_done*15),lo,hi);
+                ctrl.final_vx=(dest-ex)/max(1,2*up/grav);
+                ctrl.final_vy=-up;
             }
         }
-        if (!old_ground || ctrl.final_vy < 0)
+        var hop_reach=big?max(reach,(p.bbox_right-p.bbox_left)*0.30):reach;
+        ex=clamp(ex+ctrl.final_vx,centre-hop_reach,centre+hop_reach);
+        ey=min(fy,ey+ctrl.final_vy+grav);
+        grounded_now=ey>=fy-0.01;
+        if (!grounded_now && !big && ctrl.final_hops_done==2 && abs(ex-centre)>=reach*0.85)
+            ctrl.final_hops_done=3;
+        if (grounded_now && !old_ground)
         {
-            ex += ctrl.final_vx;
-            ctrl.final_vy += ctrl.final_hop_gravity;
-            ey = min(fy,ey+ctrl.final_vy);
-            if (ey >= fy) ctrl.final_pause = round(ctrl.final_hop_pause*room_speed);
+            ctrl.final_hops_done++;
+            ctrl.final_pause=round((big?0.65:0.32)*room_speed);
         }
-        chain_length = min(max_length,max(chain_length,point_distance(ax,ay,ex,ey)+5));
-    }
-    else if (stage == 4 || stage == 5)
-    {
-        ctrl.final_pull_speed = min(ctrl.final_retract_speed,ctrl.final_pull_speed+0.25);
-        chain_length = max(ctrl.final_home_length,chain_length-ctrl.final_pull_speed);
-        ex += (stage == 4 && chain_length > ctrl.final_home_length + 0.01) ? ctrl.final_dir*0.9 : 0;
-        ex = lerp(ex,ax,stage == 4 ? 0.055 : 0.13);
-        ey = min(ey,ay+sqrt(max(0,sqr(chain_length)-sqr(ex-ax))));
-        if (chain_length <= ctrl.final_home_length+0.01)
-        {
-            ex = lerp(ex,ax,0.22);
-            ey = lerp(ey,ay+ctrl.final_home_length,0.22);
-            if (point_distance(ex,ey,ax,ay+ctrl.final_home_length)<1)
-            { ex=ax; ey=ay+ctrl.final_home_length; ctrl.final_retracted=true; }
+        chain_length=max(chain_length,point_distance(ax,ay,ex,ey)+2);
+        ctrl.final_animation_speed=grounded_now?0.85:(big?2.1:1.7);
         }
     }
-    // Preserve edge refuges and enforce the tether's maximum reach.
-    if (stage == 2 || stage == 3)
+    else if (stage==4)
     {
-        var shift = (payload.spit_mouth_offset_x-payload.ball_attach_offset_x)*(ctrl.final_dir>0?-1:1);
-        var lo = ctrl.platform.bbox_left+ctrl.platform.surface_inset_left+ctrl.final_refuge+ctrl.final_mouth_half_w-shift;
-        var hi = ctrl.platform.bbox_right-ctrl.platform.surface_inset_right-ctrl.final_refuge-ctrl.final_mouth_half_w-shift;
-        ex = clamp(ex,min(lo,hi),max(lo,hi));
-        ex = clamp(ex,ax-ctrl.final_extra_reach,ax+ctrl.final_extra_reach);
-    }
-    var dist = point_distance(ax,ay,ex,ey);
-    if (dist > chain_length && dist > 0.001)
-    { ex=ax+(ex-ax)*chain_length/dist; ey=ay+(ey-ay)*chain_length/dist; }
-    ctrl.final_vx = ex-old_ex;
-    ctrl.final_vy = ey-old_ey;
-    var slack = max(0,chain_length-point_distance(ax,ay,ex,ey));
-    for (var j=0;j<=segment_count;j++)
-    {
-        var u=j/max(1,segment_count);
-        point_x[j]=lerp(ax,ex,u)+sin(pi*u)*min(12,slack)*sin(ctrl.final_motion_frame*0.17);
-        point_y[j]=lerp(ay,ey,u);
-        previous_x[j]=point_x[j]; previous_y[j]=point_y[j];
-    }
-    payload.prev_x=payload.x; payload.prev_y=payload.y;
-    payload.x=ex-payload.ball_attach_offset_x; payload.y=ey-payload.ball_attach_offset_y;
-    payload.dx=payload.x-payload.prev_x; payload.dy=payload.y-payload.prev_y;
-    payload.velocity_x=payload.dx; payload.velocity_y=payload.dy;
-    payload.update_attachment();
-    payload.grounded=(stage==2 || stage==3 || stage==4) && ey>=fy-0.1;
-    if (payload.grounded && !old_ground)
-    { ctrl.platform.jolt_strength=4; ctrl.platform.jolt_timer=10; }
-    // Mouth only; no invisible whole-head kill box.
-    if (stage==1 || stage==2 || stage==3 || stage==4 || stage==6)
-    {
-        if (instance_exists(player) && player.state!="dead")
+        ctrl.final_pull_speed=min(ctrl.final_retract_speed,ctrl.final_pull_speed+0.55);
+        chain_length=max(home,chain_length-ctrl.final_pull_speed);
+        ex=lerp(ex,ax,0.12);
+        ey=min(ey,ay+sqrt(max(0,sqr(chain_length)-sqr(ex-ax))));
+        if (chain_length<=home+0.01)
         {
-            var shift=(payload.spit_mouth_offset_x-payload.ball_attach_offset_x)*(ctrl.final_dir>0?-1:1);
-            var mx=ex+shift;
-            var my=payload.y+payload.spit_mouth_offset_y;
-            if (player.bbox_right>=mx-ctrl.final_mouth_half_w && player.bbox_left<=mx+ctrl.final_mouth_half_w && player.bbox_bottom>=my-ctrl.final_mouth_half_h && player.bbox_top<=my+ctrl.final_mouth_half_h)
-                with (player) scr_player_died(undefined,false,undefined,undefined,"crush",false);
+            ey=lerp(ey,ay+home,0.22);
+            if (point_distance(ex,ey,ax,ay+home)<1) { ex=ax;ey=ay+home;ctrl.final_retracted=true; }
         }
+        ctrl.final_animation_speed=2.0;
+    }
+    else if (stage==6 || stage==7)
+    {
+        var u=clamp(t/ctrl.final_second_swing_seconds,0,1);
+        var wanted=stage==6 ? max(home,lerp(home,fy-ay-70,u)) : home;
+        chain_length+=clamp(wanted-chain_length,-2,2);
+        var aim=stage==6 ? clamp(px-ax,-30,30) : 0;
+        ctrl.final_vx=clamp((ctrl.final_vx+(ax+aim-ex)*0.045)*0.88,-5,5);
+        ex+=ctrl.final_vx;
+        ey=lerp(ey,ay+sqrt(max(0,sqr(chain_length)-sqr(ex-ax))),0.18);
+        if(stage==6) { if(abs(px-ex)>12)ctrl.final_dir=sign(px-ex);ctrl.final_animation_speed=lerp(0.8,2.2,u); }
+    }
+    else if (stage==10) { grounded_now=true; ey=fy; }
+    chain_length=clamp(chain_length,minimum_length,max(maximum_length,point_distance(ax,ay,ex,ey)+2));
+    var d=point_distance(ax,ay,ex,ey);
+    if(d>chain_length && d>0.001){ex=ax+(ex-ax)*chain_length/d;ey=ay+(ey-ay)*chain_length/d;grounded_now=false;}
+    ctrl.final_vx=ex-ox;ctrl.final_vy=ey-oy;
+    // Verlet interior links, with both endpoints pinned.
+    var rest=chain_length/max(1,segment_count);
+    for(var j=1;j<segment_count;j++)
+    {
+        var xx=point_x[j], yy=point_y[j];
+        point_x[j]+=(xx-previous_x[j])*0.96;
+        point_y[j]+=(yy-previous_y[j])*0.96+chain_gravity;
+        previous_x[j]=xx;previous_y[j]=yy;
+    }
+    for(var k=0;k<32;k++)
+    {
+        point_x[0]=ax;point_y[0]=ay;point_x[segment_count]=ex;point_y[segment_count]=ey;
+        for(var j=0;j<segment_count;j++)
+        {
+            var xx=point_x[j+1]-point_x[j], yy=point_y[j+1]-point_y[j];
+            var dd=max(0.001,sqrt(xx*xx+yy*yy));
+            var corr=(dd-rest)/dd;
+            var wa=j==0?0:1, wb=j+1==segment_count?0:1;
+            var sum=max(1,wa+wb);
+            point_x[j]+=xx*corr*wa/sum;point_y[j]+=yy*corr*wa/sum;
+            point_x[j+1]-=xx*corr*wb/sum;point_y[j+1]-=yy*corr*wb/sum;
+        }
+    }
+    previous_x[segment_count]=ox;previous_y[segment_count]=oy;
+    payload.prev_x=payload.x;payload.prev_y=payload.y;
+    payload.x=ex-payload.ball_attach_offset_x;payload.y=ey-payload.ball_attach_offset_y;
+    payload.dx=payload.x-payload.prev_x;payload.dy=payload.y-payload.prev_y;
+    payload.velocity_x=payload.dx;payload.velocity_y=payload.dy;
+    payload.update_attachment();payload.grounded=grounded_now;
+    if(grounded_now&&!old_ground)
+    {
+        p.jolt_strength=stage==9?7:4;p.jolt_timer=stage==9?16:10;
+        if(stage==9||stage==2||stage==8)payload.spawn_overheat_sparks();
+    }
+    if(stage!=1 && stage!=7 && stage!=10 && instance_exists(player) && player.state!="dead")
+    {
+        var mx=ex+(payload.spit_mouth_offset_x-payload.ball_attach_offset_x)*(ctrl.final_dir>0?-1:1);
+        var my=payload.y+payload.spit_mouth_offset_y;
+        if(player.bbox_right>=mx-ctrl.final_mouth_half_w && player.bbox_left<=mx+ctrl.final_mouth_half_w && player.bbox_bottom>=my-ctrl.final_mouth_half_h && player.bbox_top<=my+ctrl.final_mouth_half_h)
+            with(player) scr_player_died(undefined,false,undefined,undefined,"crush",false);
     }
     exit;
 }

@@ -207,7 +207,7 @@
   "isEcma":false,
   "LibraryEmitters":[],
   "MetaData":{
-    "IDEVersion":"2026.1.1.34",
+    "IDEVersion":"2026.0.0.16",
   },
   "name":"JumpBot",
   "resources":[
@@ -967,8 +967,8 @@
   "resourceType":"GMProject",
   "resourceVersion":"2.0",
   "RoomOrderNodes":[
-    {"roomId":{"name":"Scrapyard1","path":"rooms/Scrapyard1/Scrapyard1.yy",},},
     {"roomId":{"name":"ScrapChiefBossRoom","path":"rooms/ScrapChiefBossRoom/ScrapChiefBossRoom.yy",},},
+    {"roomId":{"name":"Scrapyard1","path":"rooms/Scrapyard1/Scrapyard1.yy",},},
     {"roomId":{"name":"TrainExterior1","path":"rooms/TrainExterior1/TrainExterior1.yy",},},
     {"roomId":{"name":"StartupRoom","path":"rooms/StartupRoom/StartupRoom.yy",},},
     {"roomId":{"name":"Factory1","path":"rooms/Factory1/Factory1.yy",},},
